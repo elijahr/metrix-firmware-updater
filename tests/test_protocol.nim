@@ -1,4 +1,4 @@
-import std/[unittest, asyncdispatch, strutils]
+import std/[unittest, asyncdispatch, strutils, json]
 import "../src/metrix/protocol"
 import "../src/metrix/spp"
 import "../src/metrix/transport"
@@ -6,11 +6,14 @@ import "../src/metrix/errors"
 import "../src/metrix/constants"
 
 type PushTransport = ref object of Transport
-  writes: seq[seq[byte]]
+  writes: seq[tuple[uuid: string, data: seq[byte]]]
   notifyCb: NotifyCb
+  onWrite*: proc(uuid: string; s: string) {.closure.}
 
 method write(t: PushTransport; uuid: cstring; data: seq[byte]; wr: bool): Future[void] =
-  t.writes.add(data)
+  t.writes.add(($uuid, data))
+  if t.onWrite != nil:
+    t.onWrite($uuid, asStr(data))
   result = newFuture[void]("push.write"); result.complete()
 method startNotify(t: PushTransport; uuid: cstring; cb: NotifyCb): Future[void] =
   if uuid == Abf2: t.notifyCb = cb
@@ -24,7 +27,7 @@ suite "Stm32Protocol":
     var p = newStm32Protocol(t, initSppCodec())
     waitFor p.start()
     waitFor p.sendCommand("CMD03")
-    check asStr(t.writes[0]) == "CMD03*"
+    check asStr(t.writes[0].data) == "CMD03*"
   test "expectPrompt resolves on a matching message":
     let t = PushTransport(writes: @[])
     var p = newStm32Protocol(t, initSppCodec())
@@ -32,12 +35,15 @@ suite "Stm32Protocol":
     t.push("Please send new firmware file...*")
     let msg = waitFor p.expectPrompt(@[MatchPromptFirmware], 1000)
     check asStr(msg).contains("Please send new firmware file")
-  test "expect* rejects with mapped error on a known error reply":
+  test "expect* rejects with mapped error on a known error reply or ACK03":
     let t = PushTransport(writes: @[])
     var p = newStm32Protocol(t, initSppCodec())
     waitFor p.start()
     t.push("Firmware file is incomplete*")
     expect SizeMismatch: discard waitFor p.expectReply(@[MatchSuccess], 1000)
+    p.clearBuffer()
+    t.push("ACK03")
+    expect FlashError: discard waitFor p.expectReply(@[AckOk], 1000)
   test "expect* times out when nothing matches":
     let t = PushTransport(writes: @[])
     var p = newStm32Protocol(t, initSppCodec())
@@ -49,14 +55,51 @@ suite "Stm32Protocol":
     waitFor p.start()
     t.push("Received firmware file size 196608 bytes.*")
     check (waitFor p.readReceivedSize(1000)) == 196608
-  test "unlock resolves when CMD98 is acknowledged":
-    let t = PushTransport(writes: @[])
-    var p = newStm32Protocol(t, initSppCodec())
-    waitFor p.start()
-    t.push("Unlocked*")
-    waitFor p.unlock(1000)                 # no raise
+  test "unlock accepts Unlocked, ACK01, ACK04, and Unknown OTA request":
+    for reply in ["Unlocked*", "ACK01", "ACK04", "Unknown OTA request\r\n"]:
+      let t = PushTransport(writes: @[])
+      var p = newStm32Protocol(t, initSppCodec())
+      waitFor p.start()
+      t.onWrite = proc(uuid, s: string) =
+        if s == "CMD98*": t.push(reply)
+      waitFor p.unlock(500)
   test "unlock aborts with UnexpectedReply when NOT acknowledged":
     let t = PushTransport(writes: @[])
     var p = newStm32Protocol(t, initSppCodec())
     waitFor p.start()
     expect UnexpectedReply: waitFor p.unlock(30)   # silent reader -> abort
+  test "version parses caret-delimited v2.0.0 BLE CMD17* reply":
+    let t = PushTransport(writes: @[])
+    var p = newStm32Protocol(t, initSppCodec())
+    waitFor p.start()
+    t.onWrite = proc(uuid, s: string) =
+      if s == "CMD17*":
+        t.push("^R211123B001425/v2.0.0/2.2.0/v2.0.0/v2.0.0/822-00011^...\r\n")
+        t.push("ACK01")
+    let v = waitFor p.version(500)
+    check v["reader_sn"].getStr == "R211123B001425"
+    check v["mcu_firmware_version"].getStr == "v2.0.0"
+    check v["chip_config_version"].getStr == "v2.0.0"
+    check v["assay_manager_version"].getStr == "v2.0.0"
+  test "version falls back to CMD10* when v1.0.1 rejects CMD17*":
+    let t = PushTransport(writes: @[])
+    var p = newStm32Protocol(t, initSppCodec())
+    waitFor p.start()
+    t.onWrite = proc(uuid, s: string) =
+      if s == "CMD17*":
+        t.push("Command received: CMD17\r\n")
+        t.push("Unknown OTA request\r\n")
+      elif s == "CMD10*":
+        t.push("Command received: CMD10\r\n")
+        t.push("PCBA - SN: B2021226001746\r\n")
+        t.push("Reader - SN: R211123B001425\r\n")
+        t.push("MCU Firmware Version: v1.0.1\r\n")
+        t.push("355 Firmware Version: 2.2.0\r\n")
+        t.push("Chip Config Version: v1.0.1\r\n")
+        t.push("Assay Manager Version: v1.0.1\r\n")
+        t.push("Device meta data report done!\r\n")
+    let v = waitFor p.version(500)
+    check v["reader_sn"].getStr == "R211123B001425"
+    check v["mcu_firmware_version"].getStr == "v1.0.1"
+    check v["chip_config_version"].getStr == "v1.0.1"
+    check v["assay_manager_version"].getStr == "v1.0.1"

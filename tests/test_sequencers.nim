@@ -31,13 +31,18 @@ method write(t: ThrowTransport; uuid: cstring; data: seq[byte]; wr: bool): Futur
   else: result.complete()
 
 suite "streamAbf1 (D-2 / M3)":
-  test "halves 180->90->45->22->20 then raises TransportError at the floor":
+  test "halves 128->64->32->20 and 180->90->45->22->20 then raises TransportError at the floor":
     let t = ThrowTransport(attempts: @[], limit: 15)   # even 20 B floor is too big
     expect TransportError:
       waitFor streamAbf1(t, Abf1, newSeq[byte](1024), Abf1ChunkDefault, 0, false)
-    check t.attempts == @[180, 90, 45, 22, 20]
+    check t.attempts == @[128, 64, 32, 20]
+
+    let t2 = ThrowTransport(attempts: @[], limit: 15)
+    expect TransportError:
+      waitFor streamAbf1(t2, Abf1, newSeq[byte](1024), 180, 0, false)
+    check t2.attempts == @[180, 90, 45, 22, 20]
   test "halves to a working chunk and streams every byte (pacing on)":
-    let t = ThrowTransport(attempts: @[], limit: 50)   # 180/90 throw, 45 works
+    let t = ThrowTransport(attempts: @[], limit: 50)   # 128/64 throw, 32 works
     waitFor streamAbf1(t, Abf1, newSeq[byte](100), Abf1ChunkDefault, 1, false)
     var ok = 0
     for n in t.attempts:
@@ -49,6 +54,16 @@ suite "Stm32 app sequencer":
     let dev = newFakeDevice(oldVersion = "2.1.0", newVersion = "2.2.0")
     let res = waitFor runApp(ctxFor(dev, newSeq[byte](Stm32AppSize)))
     check res.newVersion == "2.2.0"
+    check res.relocked
+  test "BLE huart6 mode (ACK05/ACK01, ^...^ CMD17*, CMD04* reboot) flashes cleanly":
+    let dev = newFakeDevice(oldVersion = "v1.0.1", newVersion = "v2.0.0", bleMode = true)
+    let res = waitFor runApp(ctxFor(dev, newSeq[byte](Stm32AppSize)))
+    check res.newVersion == "v2.0.0"
+    check res.relocked
+  test "v1.0.1 mode falls back CMD17*->CMD10*, flashes CMD03*->CMD04*, reads v2.0.0":
+    let dev = newFakeDevice(oldVersion = "v1.0.1", newVersion = "v2.0.0", v101Mode = true)
+    let res = waitFor runApp(ctxFor(dev, newSeq[byte](Stm32AppSize)))
+    check res.newVersion == "v2.0.0"
     check res.relocked
   test "wrong-size payload aborts BEFORE any BLE write (pre-flight)":
     let dev = newFakeDevice()
@@ -63,6 +78,9 @@ suite "Stm32 app sequencer":
     let dev = newFakeDevice(injectFlashError = true)
     expect FlashError:
       discard waitFor runApp(ctxFor(dev, newSeq[byte](Stm32AppSize)))
+    let devBle = newFakeDevice(injectFlashError = true, bleMode = true)
+    expect FlashError:
+      discard waitFor runApp(ctxFor(devBle, newSeq[byte](Stm32AppSize)))
   test "short device byte-count -> SizeMismatch, no apply":
     let dev = newFakeDevice(echoCountOverride = 196352)
     expect SizeMismatch:
@@ -76,6 +94,11 @@ suite "Stm32 config sequencer":
     ctx.cfgPrompt = MatchPromptAssay
     let res = waitFor runConfig(ctx)
     check res.relocked
+    let devBle = newFakeDevice(bleMode = true)
+    var ctxBle = ctxFor(devBle, newSeq[byte](Stm32ConfigSize))
+    ctxBle.cfgCmd = CmdAssay
+    ctxBle.cfgPrompt = MatchPromptAssay
+    check (waitFor runConfig(ctxBle)).relocked
   test "chip config (CMD01) flashes 32768 bytes and re-locks":
     let dev = newFakeDevice()
     var ctx = ctxFor(dev, newSeq[byte](Stm32ConfigSize))
@@ -83,6 +106,11 @@ suite "Stm32 config sequencer":
     ctx.cfgPrompt = MatchPromptChip
     let res = waitFor runConfig(ctx)
     check res.relocked
+    let devBle = newFakeDevice(bleMode = true)
+    var ctxBle = ctxFor(devBle, newSeq[byte](Stm32ConfigSize))
+    ctxBle.cfgCmd = CmdChip
+    ctxBle.cfgPrompt = MatchPromptChip
+    check (waitFor runConfig(ctxBle)).relocked
   test "wrong-size config (32767 B) raises PayloadError pre-flight with 0 writes":
     let dev = newFakeDevice()
     var ctx = ctxFor(dev, newSeq[byte](Stm32ConfigSize - 1))

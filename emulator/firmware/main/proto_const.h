@@ -18,18 +18,25 @@
     0xf6, 0xab, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, \
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
 
-/* Advertising and test security parameters (design §6.2) */
+/* Advertising, SN, and test security parameters (esp32_ble_ota-v1.0.6 §3.4) */
+#define METRIX_READER_SN         "R211123B123456"
 #define METRIX_DEVICE_NAME       "Metrix Reader 3456"
 #define METRIX_STATIC_PASSKEY    123456U
 
 /* Command tokens (terminated by '*') */
 #define CMD_APP_VERSION          "CMD17"
+#define CMD_META_REPORT          "CMD10"
 #define CMD_ESP_VERSION          "BLE01"
 #define CMD_UNLOCK               "CMD98"
 #define CMD_LOCK                 "CMD97"
 #define CMD_FIRMWARE             "CMD03"
+#define CMD_REBOOT               "CMD04"
 #define CMD_ASSAY                "CMD02"
 #define CMD_CHIP                 "CMD01"
+#define CMD_MOD00                "MOD00"
+#define CMD_MOD01                "MOD01"
+#define CMD_MOD02                "MOD02"
+#define CMD_MOD03                "MOD03"
 
 /* Exact payload sizes and ESP32 OTA magic */
 #define STM32_APP_SIZE           196608U
@@ -38,17 +45,20 @@
 #define ESP_OTA_BEGIN            0x00U
 #define ESP_OTA_END              0x03U
 
-/* Device-emitted strings & templates (design §3.1, §3.2, §6.2) */
+/* Device-emitted BLE (huart6) ACK tokens and wired (huart2) log templates */
 #define MSG_ESP_VERSION          "v1.0.6"
-#define MSG_OLD_MCU_VERSION      "2.1.0"
-#define MSG_NEW_MCU_VERSION      "2.2.0"
+#define MSG_OLD_MCU_VERSION      "v1.0.1"
+#define MSG_NEW_MCU_VERSION      "v2.0.0"
+#define MSG_ACK01                "ACK01"
+#define MSG_ACK02                "ACK02"
+#define MSG_ACK03                "ACK03"
+#define MSG_ACK04                "ACK04"
+#define MSG_ACK05                "ACK05"
 #define MSG_UNLOCKED             "Unlocked"
 #define MSG_LOCKED               "Locked"
 #define MSG_READER_IS_LOCKED     "Reader is locked"
 #define MSG_CMD_TOO_LONG         "Command too long, please re-send!"
 #define MSG_UNKNOWN_CMD          "Unknown OTA request"
-#define MSG_ACK04                "ACK04"
-#define MSG_ACK05                "ACK05"
 #define MSG_CLEANUP              "Clean up old firmware"
 #define MSG_PROMPT_FIRMWARE      "Please send new firmware file..."
 #define MSG_PROMPT_ASSAY         "Please send assay manager configuration file..."

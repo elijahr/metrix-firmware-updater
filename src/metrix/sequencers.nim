@@ -1,9 +1,10 @@
 ## Per-target update sequencers (design §3). Each raises an UpdaterError subtype
 ## on any failure; the UI halts on the raise.
-import std/json
+import std/[json, strutils]
 import "./asyncshim"
 import "./transport"
 import "./protocol"
+import "./spp"
 import "./payloads"
 import "./errors"
 import "./constants"
@@ -29,7 +30,7 @@ type
 proc streamAbf1*(t: Transport; uuid: cstring; bytes: seq[byte];
                  chunkSize, pace256Ms: int; supportsResp: bool): Future[void] {.async.} =
   ## Conservative chunking, retry-smaller on a small-MTU throw (§2.3), paced to
-  ## UART wire speed (M3). No per-chunk framing. Exported for the D-2 unit test.
+  ## 256-byte STM32 internal flash programming boundaries. No per-chunk framing.
   var chunk = chunkSize
   var off = 0
   while off < bytes.len:
@@ -47,8 +48,11 @@ proc streamAbf1*(t: Transport; uuid: cstring; bytes: seq[byte];
         raise newException(TransportError, "write failed at offset " & $off)
     else:
       off = endp
-      let p = (slice.len * pace256Ms) div 256
-      if p > 0: await sleepMs(p)
+      if pace256Ms > 0:
+        var p = (slice.len * pace256Ms) div 256
+        if (off mod 256) == 0 or off == bytes.len:
+          p = max(10, p)
+        if p > 0: await sleepMs(p)
 
 proc pollVersion(ctx: UpdateContext; oldV: string): Future[string] {.async.} =
   let deadline = nowMs() + float(ctx.tVersionPoll)
@@ -67,21 +71,37 @@ proc stm32FlashPhase(ctx: UpdateContext; cmd, prompt: string; expectedSize: int;
   await ctx.protocol.unlock(ctx.tPrompt)
   if not (await ctx.confirm(confirmMsg)):
     raise newException(UpdaterError, "aborted by operator")   # D-3
+  ctx.protocol.clearBuffer()
   await ctx.protocol.sendCommand(cmd)
-  discard await ctx.protocol.expectPrompt(@[prompt], ctx.tPrompt)
+  discard await ctx.protocol.expectPrompt(@[prompt, AckPrompt], ctx.tPrompt)
+  ctx.protocol.clearBuffer()
   await streamAbf1(ctx.transport, Abf1, ctx.payloadBytes, ctx.chunkSize,
                    ctx.pace256Ms, ctx.transport.supportsWriteResponse(Abf1))
-  let got = await ctx.protocol.readReceivedSize(ctx.tSizeEcho)
-  if got != expectedSize: raise newException(SizeMismatch, "device counted " & $got)
-  discard await ctx.protocol.expectReply(@[MatchSuccess], ctx.tSuccess)
+  let first = asStr(await ctx.protocol.expectReply(@[MatchSizeEcho, MatchSuccess, AckOk], ctx.tSuccess))
+  if first.contains(MatchSizeEcho) or ctx.protocol.accum.contains(MatchSizeEcho):
+    let src = if first.contains(MatchSizeEcho): first else: ctx.protocol.accum
+    let idx = src.find("size ")
+    if idx >= 0:
+      var j = idx + 5
+      var digits = ""
+      while j < src.len and src[j] in {'0'..'9'}: digits.add src[j]; inc j
+      if digits.len > 0:
+        let got = parseInt(digits)
+        if got != expectedSize:
+          raise newException(SizeMismatch, "device counted " & $got)
+    if not first.contains(MatchSuccess) and not first.contains(AckOk) and
+       not ctx.protocol.accum.contains(MatchSuccess) and not ctx.protocol.accum.contains(AckOk):
+      discard await ctx.protocol.expectReply(@[MatchSuccess, AckOk], ctx.tSuccess)
 
 proc runApp*(ctx: UpdateContext): Future[AppResult] {.async.} =
-  discard validatePayload(pkStm32App, ctx.payloadBytes)      # §4.1, before any BLE
+  discard validatePayload(pkStm32App, ctx.payloadBytes)      # §4.1, before any BLE/USB write
   await ctx.protocol.start()
   let before = await ctx.protocol.version(ctx.tPrompt)
   await stm32FlashPhase(ctx, CmdFirmware, MatchPromptFirmware, Stm32AppSize,
-    "About to flash the STM32 application (irreversible). Proceed?")
-  discard await ctx.protocol.expectReply(@[MatchBootInfo], ctx.tSuccess)
+    "About to flash the STM32 application (staging slot 0x08040000). Proceed?")
+  if not ctx.protocol.accum.contains(MatchBootInfo) and not ctx.protocol.accum.contains(AckOk):
+    discard await ctx.protocol.expectReply(@[MatchBootInfo, AckOk], ctx.tSuccess)
+  await ctx.protocol.reboot()                                 # CMD04* triggers __NVIC_SystemReset()
   let newV = await pollVersion(ctx, before{"mcu_firmware_version"}.getStr)  # §3.1 step 9
   if ctx.relock: await ctx.protocol.lock()                    # D-7
   return AppResult(newVersion: newV, relocked: ctx.relock)

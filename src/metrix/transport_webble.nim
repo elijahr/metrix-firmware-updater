@@ -79,8 +79,13 @@ proc doConnect(t: WebBleTransport): Future[void] {.async.} =
     t.notifyAttached = initTable[string, bool]()
     let srv = await jsGattConnect(t.device)
     t.service = await jsGetPrimaryService(srv, Abf0.cstring)
-    for u in [Abf1, Abf2, Abf3, Abf5, Abf6]:
+    for u in [Abf1, Abf2, Abf3]:
       t.chars[u.cstring] = await jsGetChar(t.service, u.cstring)
+    for u in [Abf4, Abf5, Abf6]:
+      try:
+        t.chars[u.cstring] = await jsGetChar(t.service, u.cstring)
+      except:
+        discard
   except:
     raise newException(TransportError, "GATT connect failed: " & getCurrentExceptionMsg())
 

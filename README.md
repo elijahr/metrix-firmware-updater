@@ -1,12 +1,14 @@
 # Metrix Reader Gen 2 Firmware Updater
 
+See [docs/PROTOCOL_AND_RECOVERY.md](docs/PROTOCOL_AND_RECOVERY.md) for the complete hardware slot map, UART/BLE protocol specification, BLE passkey formula, and failure recovery procedures.
+
 ## 1. Platform Limits (Read First)
 
-This web app uses **Web Bluetooth**, which runs **only on Chromium browsers**.
+This web app supports **Web Bluetooth** (BLE) and **Web Serial** (USB-C), both of which run **only on Chromium browsers**.
 
 | Platform / Browser | Supported |
 |---|---|
-| Google Chrome (macOS, Windows, Linux, ChromeOS, Android) | Yes |
+| Google Chrome (macOS, Windows, Linux, ChromeOS, Android) | Yes (Web Serial desktop only) |
 | Microsoft Edge (desktop) | Yes |
 | Safari (macOS, iOS, iPadOS) | **No** |
 | All browsers on iOS / iPadOS | **No** |
@@ -16,14 +18,15 @@ This web app uses **Web Bluetooth**, which runs **only on Chromium browsers**.
 - You MUST click a button on the page to start device selection.
 - The app never bundles, stores, or downloads vendor firmware. You must select local `.bin` files from your computer.
 
-## 2. Safety Rules and Residual Risk
+## 2. Verified Flash Layout & Safety Rules
 
-- **Residual brick risk:** The STM32 bootloader is a separate image that was not analyzed. Static analysis cannot prove that the bootloader verifies the staged 192 KB image before it copies that image to the active slot. The STM32 updater sets the boot flag based on exact byte count alone.
-- **Spare unit first (D-4):** Always test on a **spare or verified unit** first. Do not run an unproven image on a production reader.
-- **Confirm before apply (D-3):** `CMD98` unlocks the reader first. A modal dialog then asks you to confirm before the irreversible firmware or config transfer starts.
-- **Confirm config region mapping (D-5):** `STM32_Config_Assay-*.bin` -> `CMD02` (`0x08070000`) and `STM32_Config_Chip-*.bin` -> `CMD01` (`0x08078000`) are inferred from string adjacency. Confirm this mapping on a spare reader before flashing a production reader.
-- **Re-lock after success (D-7):** Keep re-lock (`CMD97`) enabled so the reader returns to the locked state after a successful STM32 update.
-- **ESP32 OTA is optional and runs last (D-1):** The ESP32 OTA (`ABF5`/`ABF6`) resets the BLE chip on both success and failure. Always run it last.
+- **Verified flash map (`0x08010000` link base):** The bootloader lives at `0x08000000` (never erased), `CMD03` writes to the `0x08040000` staging slot (zero overlap with the active `0x08010000` slot), `CMD02` writes Assay Config (`0x08070000`), and `CMD01` writes Chip Config (`0x08078000`).
+- **Pre-flight cryptographic & structure gates:** Before transmitting any bytes, `validatePayload` verifies exact sizes, Cortex-M4F vectors, the `0x2A000`/`0x2FFFC` SHA-256 bootloader trailer, and `CMD01` Chip vs. `CMD02` Assay config headers.
+- **USB-C direct path (`460800` / `115200` 8N1):** Connecting via USB-C uses the onboard WCH CH340 bridge directly to STM32 `USART2` (`huart2`), bypassing the ESP32 with no BLE passkey required.
+- **BLE passkey derivation (`sn[8..13]`):** On real hardware, the static 6-digit BLE passkey is the last 6 digits of `Reader - SN` (for example, `R211123B001425` -> name `Metrix Reader 1425`, passkey `001425`).
+- **Spare unit first (D-4):** Always test on a **spare or verified unit** first.
+- **Confirm before apply (D-3) & Re-lock (D-7):** `CMD98` unlocks (`v2.0.0`) before the modal confirmation prompt; keep re-lock (`CMD97`) enabled. `CMD04*` triggers `__NVIC_SystemReset()` after `CMD03`.
+- **ESP32 OTA is optional and runs last over BLE only (D-1):** The ESP32 OTA (`ABF5`/`ABF6`) resets the BLE chip and is not available over USB-C.
 
 ## 3. Build and Tier-1 Tests (Nim 2.2.12)
 
@@ -70,10 +73,11 @@ Prerequisites and known `ipatool` issues:
 
 ## 5. ESP32-S3 Emulator (Tier-2 Test Target)
 
-The ESP32-S3 emulator implements the real GATT service (`0xABF0`, `ABF1`–`ABF6`), `##` ABF2 fragmentation, Security Manager pairing, STM32 byte counting, and the ESP32 `ABF6` `uint8_t` length truncation defect (`D1`) without touching real STM32 flash.
+The ESP32-S3 emulator implements the real GATT service (`0xABF0`, `ABF1`–`ABF6`, `"AMS"` manufacturer data), `##` ABF2 fragmentation, Security Manager pairing (`SC + MITM + BOND`), STM32 `huart6` BLE tokens (`ACK01`..`ACK05`, caret-delimited `CMD17*`, `CMD10*` metadata report, `CMD04*` reboot, `MOD00`–`MOD03`), and the ESP32 `ABF6` `uint8_t` length truncation defect (`D1`) without touching real STM32 flash.
 
+- **Simulated serial number:** `R211123B123456`
 - **Advertised BLE name:** `Metrix Reader 3456`
-- **Static test passkey:** `123456` (type this passkey once if your OS shows a Bluetooth pairing dialog on the first connect)
+- **Static test passkey:** `123456` (last 6 digits `sn[8..13]`; enter this passkey once if your OS shows a Bluetooth pairing dialog on first connect)
 
 ### Flash Path A: Web Serial Browser Flasher (No Local Toolchain)
 
@@ -106,6 +110,6 @@ idf.py flash monitor
 
 | Tier | Target | Scope | Command / Action |
 |---|---|---|---|
-| **Tier 1** | Native Nim + `FakeDevice` | `##` codec, payload size/magic gates, CMD/ACK machine, `streamAbf1` halving/pacing, negative error cases | `nimble test` (CI on every push) |
-| **Tier 2** | Flashed ESP32-S3 emulator | Real Web Bluetooth (`transport_webble.nim`), OS passkey pairing, negotiated MTU, notifications, negative tests, USB-serial log match | Chrome + `idf.py monitor` |
-| **Tier 3** | Real Metrix Reader (spare) | `CMD01`/`CMD02` region verification (D-5), bootloader verification behavior, full update + re-lock | Manual run on spare unit only |
+| **Tier 1** | Native Nim + `FakeDevice` | `##` codec, SHA-256 trailer + Assay/Chip header gates, `ACK0x` + `v1.0.1` fallback state machine, `streamAbf1` halving/pacing | `nimble test` (CI on every push) |
+| **Tier 2** | Flashed ESP32-S3 emulator | Real Web Bluetooth (`transport_webble.nim`), OS passkey pairing, negotiated MTU, `ACK0x` notifications, USB-serial log match | Chrome + `idf.py monitor` |
+| **Tier 3** | Real Metrix Reader (spare) | End-to-end USB-C (`Web Serial`) or BLE update + re-lock | Manual run on spare unit only |

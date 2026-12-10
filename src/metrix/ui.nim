@@ -1,7 +1,10 @@
-## Thin browser UI (std/dom + std/jsffi). Drives the pure-Nim sequencers.
-import std/[dom, jsffi, asyncjs, strutils]
+## Thin browser UI (std/dom + std/jsffi). Drives the pure-Nim sequencers over
+## either Web Bluetooth (ABF0..ABF6) or USB-C Web Serial (STM32 USART2).
+import std/[dom, jsffi, asyncjs, json]
 import "./asyncshim"
+import "./transport"
 import "./transport_webble"
+import "./transport_webserial"
 import "./protocol"
 import "./spp"
 import "./payloads"
@@ -17,6 +20,14 @@ const
   DefaultVersionPollMs = 30000
   DefaultVersionStepMs = 1500
   DefaultRebootGraceMs = 4000
+
+type
+  UiApp = ref object
+    ble: WebBleTransport
+    usb: WebSerialTransport
+    active: Transport
+    isConnected: bool
+    isUsbMode: bool
 
 proc jsHasFile(el: Element): bool {.importjs: "Boolean((function(e){ return e && e.files && e.files.length > 0; })(#))".}
 proc jsReadFileUint8(el: Element): Future[JsObject] {.importjs: "#.files[0].arrayBuffer().then(function(b){ return new Uint8Array(b); })".}
@@ -79,30 +90,135 @@ proc validateInputIfPresent(id: string; kind: PayloadKind): Future[tuple[present
   discard validatePayload(kind, bytes)
   return (true, bytes)
 
-proc handleConnect(t: WebBleTransport) {.async.} =
+proc attachDisconnectHandler(app: UiApp) =
+  let cap = app
+  app.active.onDisconnect(proc() =
+    cap.isConnected = false
+    setText("conn-status", "Disconnected")
+    appendLog(if cap.isUsbMode: "[USB] Disconnected" else: "[BLE] Disconnected"))
+
+proc probeDeviceInfo(app: UiApp) {.async.} =
+  if not app.isConnected or app.active == nil:
+    raise newException(TransportError, "Not connected. Connect via Bluetooth or USB-C first.")
+  let proto = newStm32Protocol(app.active, initSppCodec())
+  proto.log = appendLog
+  await proto.start()
+  await proto.flushRx()
+  if app.isUsbMode:
+    await proto.enableDebugMode()
+  let v = await proto.version(8000)
+  var espV = ""
+  if not app.isUsbMode:
+    try:
+      espV = await proto.espVersion(3000)
+    except CatchableError:
+      espV = ""
+  let sn = v{"reader_sn"}.getStr("?")
+  let mcu = v{"mcu_firmware_version"}.getStr("?")
+  let s355 = v{"aducm355_version"}.getStr("?")
+  let chip = v{"chip_config_version"}.getStr("?")
+  let assay = v{"assay_manager_version"}.getStr("?")
+  var summary = "Reader SN: " & sn & " | MCU FW: " & mcu &
+                " | 355 FW: " & s355 & " | Chip Config: " & chip &
+                " | Assay Mgr: " & assay
+  if espV.len > 0:
+    summary.add(" | ESP32 BLE: " & espV)
+  setText("device-info", summary)
+  appendLog("[INFO] " & summary)
+
+proc handleProbe(app: UiApp) {.async.} =
   setText("run-error", "")
-  let btn = byId("btn-connect")
+  let btn = byId("btn-probe")
   jsSetDisabled(btn, true)
   try:
+    await app.probeDeviceInfo()
+  except CatchableError as e:
+    setText("run-error", "[ProbeError] " & e.msg)
+    appendLog("[ERROR:Probe] " & e.msg)
+  finally:
+    jsSetDisabled(btn, false)
+
+proc handleConnectBle(app: UiApp) {.async.} =
+  setText("run-error", "")
+  setText("device-info", "")
+  let btn = byId("btn-connect")
+  let usbBtn = byId("btn-connect-usb")
+  jsSetDisabled(btn, true)
+  jsSetDisabled(usbBtn, true)
+  try:
+    if app.isConnected and app.active != nil:
+      await app.active.disconnect()
+      app.isConnected = false
     appendLog("[BLE] Opening browser device chooser...")
-    await t.requestDevice()
+    await app.ble.requestDevice()
     appendLog("[BLE] Connecting GATT + discovering 0xABF0 characteristics...")
-    await t.connect()
-    let name = t.deviceName()
-    let wr = t.supportsWriteResponse(Abf1)
-    setText("conn-status", "Connected: " & (if name.len > 0: name else: "Metrix Reader"))
-    setText("write-mode-info", "ABF1 writeWithResponse=" & $wr & " (D-2). Ready.")
-    appendLog("[BLE] Connected to " & (if name.len > 0: name else: "Metrix Reader") & " (ABF1 withResponse=" & $wr & ")")
+    await app.ble.connect()
+    app.active = app.ble
+    app.isUsbMode = false
+    app.isConnected = true
+    app.attachDisconnectHandler()
+    let name = app.ble.deviceName()
+    let wr = app.ble.supportsWriteResponse(Abf1)
+    setText("conn-status", "BLE: " & (if name.len > 0: name else: "Metrix Reader"))
+    appendLog("[BLE] Connected to " & (if name.len > 0: name else: "Metrix Reader") &
+              " (ABF1 withResponse=" & $wr & ")")
+    try:
+      await app.probeDeviceInfo()
+    except CatchableError as e:
+      appendLog("[WARN] Auto-probe skipped: " & e.msg)
   except TransportError as e:
+    app.isConnected = false
     setText("conn-status", "Disconnected")
     setText("run-error", "[TransportError] " & e.msg)
     appendLog("[ERROR:TransportError] " & e.msg)
   except CatchableError as e:
+    app.isConnected = false
     setText("conn-status", "Disconnected")
     setText("run-error", "[Error] " & e.msg)
     appendLog("[ERROR] " & e.msg)
   finally:
     jsSetDisabled(btn, false)
+    jsSetDisabled(usbBtn, false)
+
+proc handleConnectUsb(app: UiApp) {.async.} =
+  setText("run-error", "")
+  setText("device-info", "")
+  let btn = byId("btn-connect")
+  let usbBtn = byId("btn-connect-usb")
+  jsSetDisabled(btn, true)
+  jsSetDisabled(usbBtn, true)
+  try:
+    if app.isConnected and app.active != nil:
+      await app.active.disconnect()
+      app.isConnected = false
+    appendLog("[USB] Opening browser serial port chooser (select USB Serial / CH340)...")
+    await app.usb.requestDevice()
+    appendLog("[USB] Probing STM32 USART2 (460800 -> 115200 8N1)...")
+    await app.usb.connect()
+    app.active = app.usb
+    app.isUsbMode = true
+    app.isConnected = true
+    app.attachDisconnectHandler()
+    let label = app.usb.deviceName()
+    setText("conn-status", "USB-C: " & label & " @ " & $app.usb.baudRate & " baud")
+    appendLog("[USB] Connected to " & label & " at " & $app.usb.baudRate & " 8N1")
+    try:
+      await app.probeDeviceInfo()
+    except CatchableError as e:
+      appendLog("[WARN] Auto-probe skipped: " & e.msg)
+  except TransportError as e:
+    app.isConnected = false
+    setText("conn-status", "Disconnected")
+    setText("run-error", "[TransportError] " & e.msg)
+    appendLog("[ERROR:TransportError] " & e.msg)
+  except CatchableError as e:
+    app.isConnected = false
+    setText("conn-status", "Disconnected")
+    setText("run-error", "[Error] " & e.msg)
+    appendLog("[ERROR] " & e.msg)
+  finally:
+    jsSetDisabled(btn, false)
+    jsSetDisabled(usbBtn, false)
 
 proc verifyEsp32AfterReboot(t: WebBleTransport) {.async.} =
   appendLog("[ESP32] Waiting reboot grace (" & $DefaultRebootGraceMs & " ms) before reconnect...")
@@ -121,38 +237,37 @@ proc verifyEsp32AfterReboot(t: WebBleTransport) {.async.} =
   let proto = newStm32Protocol(t, initSppCodec())
   proto.log = appendLog
   await proto.start()
-  appendLog("=> BLE01* (ABF3)")
-  await t.write(Abf3, toBytes(CmdEspVersion & "*"), false)
-  let reply = await proto.expectReply(@["v", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"], 10000)
-  var ver = asStr(reply)
-  ver.removeSuffix("*")
+  let ver = await proto.espVersion(10000)
   appendLog("[ESP32] Reconnected. Reported ESP32 version: " & ver)
 
-proc handleFlash(t: WebBleTransport) {.async.} =
+proc handleFlash(app: UiApp) {.async.} =
   setText("file-error", "")
   setText("run-error", "")
   let flashBtn = byId("btn-flash")
   jsSetDisabled(flashBtn, true)
   try:
-    # 1. Pre-flight validation of all selected files BEFORE any BLE check/write (§4.1).
-    let app = await validateInputIfPresent("file-app", pkStm32App)
-    let assay = await validateInputIfPresent("file-assay", pkStm32Config)
-    let chip = await validateInputIfPresent("file-chip", pkStm32Config)
+    # 1. Pre-flight validation of all selected files BEFORE any BLE/USB check or write (§4.1).
+    let appPayload = await validateInputIfPresent("file-app", pkStm32App)
+    let assay = await validateInputIfPresent("file-assay", pkStm32AssayConfig)
+    let chip = await validateInputIfPresent("file-chip", pkStm32ChipConfig)
     let includeEsp = jsIsChecked(byId("chk-esp32"))
     let esp =
       if includeEsp: await validateInputIfPresent("file-esp32", pkEsp32App)
       else: (false, newSeq[byte](0))
 
-    if not app.present and not assay.present and not chip.present and not esp.present:
+    if not appPayload.present and not assay.present and not chip.present and not esp.present:
       raise newException(PayloadError, "Select at least one firmware payload before flashing")
     if includeEsp and not esp.present:
       raise newException(PayloadError, "ESP32 OTA is checked, but no ESP32 .bin file is selected")
+    if includeEsp and app.isUsbMode:
+      raise newException(PayloadError,
+        "ESP32 BLE OTA (ABF5/ABF6) requires a Bluetooth connection; USB-C connects directly to the STM32")
 
-    if t.device.isNil:
-      raise newException(TransportError, "Not connected. Click 'Select & Connect Reader' first.")
+    if not app.isConnected or app.active == nil:
+      raise newException(TransportError, "Not connected. Connect via Bluetooth or USB-C first.")
 
     let relock = jsIsChecked(byId("chk-relock"))
-    let proto = newStm32Protocol(t, initSppCodec())
+    let proto = newStm32Protocol(app.active, initSppCodec())
     proto.log = appendLog
 
     let confirmCb: ConfirmCb = proc(msg: string): Future[bool] =
@@ -160,10 +275,10 @@ proc handleFlash(t: WebBleTransport) {.async.} =
                     byId("confirm-yes"), byId("confirm-no"), msg.cstring)
 
     var ctx = UpdateContext(
-      transport: t,
+      transport: app.active,
       protocol: proto,
       payloadBytes: @[],
-      chunkSize: Abf1ChunkDefault,
+      chunkSize: (if app.isUsbMode: 128 else: Abf1ChunkDefault),
       pace256Ms: DefaultPace256Ms,
       confirm: confirmCb,
       log: appendLog,
@@ -177,14 +292,14 @@ proc handleFlash(t: WebBleTransport) {.async.} =
       tVersionStep: DefaultVersionStepMs
     )
 
-    if app.present:
-      appendLog("[APP] Starting STM32 application update (CMD03)...")
-      ctx.payloadBytes = app.bytes
+    if appPayload.present:
+      appendLog("[APP] Starting STM32 application update (CMD03 -> staging 0x08040000)...")
+      ctx.payloadBytes = appPayload.bytes
       let res = await runApp(ctx)
       appendLog("[APP] Complete. Version=" & res.newVersion & " relocked=" & $res.relocked)
 
     if assay.present:
-      appendLog("[ASSAY] Starting STM32 assay config update (CMD02)...")
+      appendLog("[ASSAY] Starting STM32 assay config update (CMD02 -> 0x08070000)...")
       ctx.payloadBytes = assay.bytes
       ctx.cfgCmd = CmdAssay
       ctx.cfgPrompt = MatchPromptAssay
@@ -192,7 +307,7 @@ proc handleFlash(t: WebBleTransport) {.async.} =
       appendLog("[ASSAY] Complete. relocked=" & $res.relocked)
 
     if chip.present:
-      appendLog("[CHIP] Starting STM32 chip config update (CMD01)...")
+      appendLog("[CHIP] Starting STM32 chip config update (CMD01 -> 0x08078000)...")
       ctx.payloadBytes = chip.bytes
       ctx.cfgCmd = CmdChip
       ctx.cfgPrompt = MatchPromptChip
@@ -203,7 +318,8 @@ proc handleFlash(t: WebBleTransport) {.async.} =
       appendLog("[ESP32] Starting ESP32 self-OTA LAST (ABF5/ABF6)...")
       ctx.payloadBytes = esp.bytes
       await runEsp32Ota(ctx)
-      await verifyEsp32AfterReboot(t)
+      await verifyEsp32AfterReboot(app.ble)
+      app.isConnected = true
 
     appendLog("[DONE] All selected updates finished cleanly.")
   except PayloadError as e:
@@ -231,9 +347,8 @@ proc handleFlash(t: WebBleTransport) {.async.} =
     setText("run-error", "[Error] " & e.msg)
     appendLog("[ERROR] " & e.msg)
   finally:
-    t.onDisconnect(proc() =
-      setText("conn-status", "Disconnected")
-      appendLog("[BLE] Disconnected"))
+    if app.active != nil:
+      app.attachDisconnectHandler()
     jsSetDisabled(flashBtn, false)
 
 proc wireValidationPreview(id: string; kind: PayloadKind) =
@@ -249,19 +364,28 @@ proc wireValidationPreview(id: string; kind: PayloadKind) =
       discard checkOne())
 
 proc startUi*(t: WebBleTransport) =
-  t.onDisconnect(proc() =
-    setText("conn-status", "Disconnected")
-    appendLog("[BLE] Disconnected"))
+  let app = UiApp(ble: t, usb: newWebSerialTransport(), active: nil,
+                  isConnected: false, isUsbMode: false)
 
   let btnConnect = byId("btn-connect")
   if btnConnect != nil:
     btnConnect.addEventListener("click".cstring, proc(ev: Event) =
-      discard handleConnect(t))
+      discard handleConnectBle(app))
+
+  let btnUsb = byId("btn-connect-usb")
+  if btnUsb != nil:
+    btnUsb.addEventListener("click".cstring, proc(ev: Event) =
+      discard handleConnectUsb(app))
+
+  let btnProbe = byId("btn-probe")
+  if btnProbe != nil:
+    btnProbe.addEventListener("click".cstring, proc(ev: Event) =
+      discard handleProbe(app))
 
   let btnFlash = byId("btn-flash")
   if btnFlash != nil:
     btnFlash.addEventListener("click".cstring, proc(ev: Event) =
-      discard handleFlash(t))
+      discard handleFlash(app))
 
   let btnClear = byId("btn-clear-log")
   if btnClear != nil:
@@ -275,6 +399,6 @@ proc startUi*(t: WebBleTransport) =
       jsSetDisabled(fileEsp, not jsIsChecked(chkEsp)))
 
   wireValidationPreview("file-app", pkStm32App)
-  wireValidationPreview("file-assay", pkStm32Config)
-  wireValidationPreview("file-chip", pkStm32Config)
+  wireValidationPreview("file-assay", pkStm32AssayConfig)
+  wireValidationPreview("file-chip", pkStm32ChipConfig)
   wireValidationPreview("file-esp32", pkEsp32App)

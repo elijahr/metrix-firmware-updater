@@ -196,12 +196,15 @@ static void gatt_advertise(void) {
         return;
     }
 
+    static const uint8_t s_mfg_data[3] = { 0x41, 0x4D, 0x53 }; /* "AMS" */
     struct ble_hs_adv_fields rsp_fields;
     memset(&rsp_fields, 0, sizeof(rsp_fields));
     const char *name = ble_svc_gap_device_name();
     rsp_fields.name = (const uint8_t *)name;
     rsp_fields.name_len = strlen(name);
     rsp_fields.name_is_complete = 1;
+    rsp_fields.mfg_data = s_mfg_data;
+    rsp_fields.mfg_data_len = sizeof(s_mfg_data);
 
     rc = ble_gap_adv_rsp_set_fields(&rsp_fields);
     if (rc != 0) {

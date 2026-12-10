@@ -23,6 +23,13 @@ suite "FakeDevice":
     check msgs[].anyIt(it.contains("Please send new firmware file"))
     check msgs[].anyIt(it.contains("size 196608 bytes"))
     check msgs[].anyIt(it.contains("updated successfully!"))
+  test "BLE mode CMD98 -> ACK01, CMD03 -> ACK05, 196608 bytes -> ACK01":
+    let dev = newFakeDevice(oldVersion = "v1.0.1", newVersion = "v2.0.0", bleMode = true)
+    let msgs = collect(dev)
+    dev.w(Abf1, "CMD98*"); dev.w(Abf1, "CMD03*")
+    dev.wb(Abf1, Stm32AppSize)
+    check msgs[].anyIt(it == "ACK05")
+    check msgs[].countIt(it == "ACK01") >= 2
   test "one byte short -> incomplete, no success":
     let dev = newFakeDevice()
     let msgs = collect(dev)

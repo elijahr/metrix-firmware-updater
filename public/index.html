@@ -133,32 +133,38 @@
 <body>
   <main>
     <h1>Metrix Reader Gen 2 Firmware Updater</h1>
-    <p class="sub">Static Web Bluetooth flasher (Nim &rarr; JS). Firmware files stay local in your browser.</p>
+    <p class="sub">Static Web Bluetooth &amp; USB-C Web Serial flasher (Nim &rarr; JS). Firmware files stay local in your browser.</p>
 
     <div class="banner" id="platform-banner">
       <strong>Platform Requirement (Chromium Only):</strong>
-      Web Bluetooth works only on <strong>Chrome or Edge</strong> (desktop or Android) over
+      Web Bluetooth and Web Serial work only on <strong>Chrome or Edge</strong> over
       <strong>HTTPS or localhost</strong> with a button click gesture.
       <strong>Safari, all iOS/iPadOS browsers, and Firefox are NOT supported.</strong>
     </div>
 
     <div class="banner danger">
-      <strong>Safety &amp; Residual Risk Notice:</strong>
-      STM32 bootloader image verification is statically unproven. Always run first on a
-      <strong>spare/verified unit</strong>, confirm <code>CMD01</code> (chip) / <code>CMD02</code> (assay)
-      region mapping on real hardware, and verify the confirmation prompt before applying.
+      <strong>Safety &amp; Verified Flash Constraints:</strong>
+      The STM32 bootloader sits protected at <code>0x08000000</code> and <code>CMD03</code> writes to the
+      <code>0x08040000</code> staging slot. Before any write, this tool verifies exact sizes, Cortex-M4F vectors,
+      the <code>0x2A000</code>/<code>0x2FFFC</code> SHA-256 trailer, and <code>CMD01</code> Chip vs
+      <code>CMD02</code> Assay config headers. Test on a spare unit first when possible.
     </div>
 
     <section class="card">
       <h2>1. Connect Reader</h2>
       <div class="row">
-        <button id="btn-connect" type="button">Select &amp; Connect Reader</button>
+        <button id="btn-connect" type="button">Connect via Bluetooth (BLE)</button>
+        <button id="btn-connect-usb" type="button">Connect via USB-C (Web Serial)</button>
+        <button id="btn-probe" type="button" class="secondary">Read Device Info (Read-Only)</button>
         <span id="conn-status" class="pill">Disconnected</span>
       </div>
       <div class="hint" id="write-mode-info">
-        Device selection uses the browser's Bluetooth chooser (filter: <code>Metrix Reader</code>).
-        First-time OS pairing may request the reader's 6-digit passkey.
+        BLE passkey = last 6 digits of Reader Serial Number (e.g. <code>R211123B001425</code> &rarr; passkey
+        <code>001425</code>; emulator <code>Metrix Reader 3456</code> &rarr; <code>123456</code>).
+        USB-C (WCH CH340, auto-detects <code>460800</code> / <code>115200</code> 8N1) connects directly to STM32
+        <code>USART2</code> with no passkey.
       </div>
+      <div class="hint" id="device-info" style="margin-top:8px;"></div>
     </section>
 
     <section class="card">

@@ -68,6 +68,7 @@ static const stream_spec_t SPEC_CHIP = {
 static struct {
     bool locked;
     bool applied;
+    bool staged_fw;
     sm_state_t state;
     const stream_spec_t *spec;
     uint32_t byte_count;
@@ -152,7 +153,7 @@ void proto_sm_init(void) {
     memset(&s_sm, 0, sizeof(s_sm));
     s_sm.locked = true;
     s_sm.state = SM_IDLE;
-    ESP_LOGI(TAG, "Protocol SM initialized (locked=1, state=IDLE)");
+    ESP_LOGI(TAG, "Protocol SM initialized (locked=1, state=IDLE, SN=%s)", METRIX_READER_SN);
 }
 
 static void begin_stream(const stream_spec_t *spec) {
@@ -164,7 +165,7 @@ static void begin_stream(const stream_spec_t *spec) {
             xSemaphoreGive(s_sm_mutex);
         }
         ESP_LOGW(TAG, "Rejected %s stream while locked", spec->kind_label);
-        gatt_notify_abf2_str(MSG_READER_IS_LOCKED "*");
+        gatt_notify_abf2_str(MSG_READER_IS_LOCKED);
         return;
     }
     s_sm.spec = spec;
@@ -176,41 +177,96 @@ static void begin_stream(const stream_spec_t *spec) {
         xSemaphoreGive(s_sm_mutex);
     }
 
-    gatt_notify_abf2_str(MSG_ACK04 "*");
-    gatt_notify_abf2_str(MSG_CLEANUP "*");
-    gatt_notify_abf2_str(spec->prompt);
+    ESP_LOGI(TAG, "[huart2] %s", MSG_CLEANUP);
+    ESP_LOGI(TAG, "[huart2] %s", spec->prompt);
+    /* Real STM32 huart6 (flag=1) sends ACK05 after erasing target pages */
+    gatt_notify_abf2_str(MSG_ACK05);
 }
 
 static void dispatch_cmd(const char *cmd) {
-    ESP_LOGI(TAG, "ABF1 command: %s* (locked=%d)", cmd, (int)s_sm.locked);
+    if (cmd[0] == '\0') {
+        ESP_LOGD(TAG, "RX flush '*' ignored");
+        return;
+    }
+    ESP_LOGI(TAG, "Command received: %s* (locked=%d)", cmd, (int)s_sm.locked);
 
     if (strcmp(cmd, CMD_UNLOCK) == 0) {
         if (s_sm_mutex) xSemaphoreTake(s_sm_mutex, portMAX_DELAY);
         s_sm.locked = false;
         if (s_sm_mutex) xSemaphoreGive(s_sm_mutex);
-        gatt_notify_abf2_str(MSG_UNLOCKED "*");
+        ESP_LOGI(TAG, "[huart2] ^^^^^Reader unlocked...");
+        gatt_notify_abf2_str(MSG_ACK01);
     } else if (strcmp(cmd, CMD_LOCK) == 0) {
         if (s_sm_mutex) xSemaphoreTake(s_sm_mutex, portMAX_DELAY);
         s_sm.locked = true;
         if (s_sm_mutex) xSemaphoreGive(s_sm_mutex);
-        gatt_notify_abf2_str(MSG_LOCKED "*");
+        ESP_LOGI(TAG, "[huart2] ^^^^^Reader locked...");
+        gatt_notify_abf2_str(MSG_ACK01);
     } else if (strcmp(cmd, CMD_APP_VERSION) == 0) {
         bool applied = false;
         if (s_sm_mutex) xSemaphoreTake(s_sm_mutex, portMAX_DELAY);
         applied = s_sm.applied;
         if (s_sm_mutex) xSemaphoreGive(s_sm_mutex);
-        char json[96];
         const char *ver = applied ? MSG_NEW_MCU_VERSION : MSG_OLD_MCU_VERSION;
-        snprintf(json, sizeof(json), "{\"mcu_firmware_version\":\"%s\"}*", ver);
-        gatt_notify_abf2_str(json);
+        char reply[160];
+        snprintf(reply, sizeof(reply), "^%s/%s/2.2.0/%s/%s/822-00011^...\r\n",
+                 METRIX_READER_SN, ver, ver, ver);
+        gatt_notify_abf2_str(reply);
+        gatt_notify_abf2_str(MSG_ACK01);
+    } else if (strcmp(cmd, CMD_META_REPORT) == 0) {
+        bool applied = false;
+        if (s_sm_mutex) xSemaphoreTake(s_sm_mutex, portMAX_DELAY);
+        applied = s_sm.applied;
+        if (s_sm_mutex) xSemaphoreGive(s_sm_mutex);
+        const char *ver = applied ? MSG_NEW_MCU_VERSION : MSG_OLD_MCU_VERSION;
+        char meta[512];
+        snprintf(meta, sizeof(meta),
+                 "PCBA - SN: B2021226001746\r\n"
+                 "Reader - SN: %s\r\n"
+                 "Device Name: Metrix Reader\r\n"
+                 "MCU Firmware Version: %s\r\n"
+                 "355 Firmware Version: 2.2.0\r\n"
+                 "Chip Config Version: %s\r\n"
+                 "Assay Manager Version: %s\r\n"
+                 "Device meta data report done!\r\n",
+                 METRIX_READER_SN, ver, ver, ver);
+        gatt_notify_abf2_str(meta);
+        gatt_notify_abf2_str(MSG_ACK01);
     } else if (strcmp(cmd, CMD_FIRMWARE) == 0) {
         begin_stream(&SPEC_FW);
     } else if (strcmp(cmd, CMD_ASSAY) == 0) {
         begin_stream(&SPEC_ASSAY);
     } else if (strcmp(cmd, CMD_CHIP) == 0) {
         begin_stream(&SPEC_CHIP);
+    } else if (strcmp(cmd, CMD_REBOOT) == 0) {
+        bool staged = false;
+        if (s_sm_mutex) {
+            xSemaphoreTake(s_sm_mutex, portMAX_DELAY);
+            staged = s_sm.staged_fw;
+            if (staged) {
+                s_sm.applied = true;
+            }
+            xSemaphoreGive(s_sm_mutex);
+        }
+        ESP_LOGI(TAG, "STM32 __NVIC_SystemReset() simulated (staged=%d -> applied=%d)",
+                 (int)staged, (int)s_sm.applied);
+        gatt_notify_abf2_str(MSG_ACK01);
+    } else if (strcmp(cmd, CMD_MOD00) == 0 || strcmp(cmd, CMD_MOD01) == 0 ||
+               strcmp(cmd, CMD_MOD02) == 0 || strcmp(cmd, CMD_MOD03) == 0) {
+        if (strcmp(cmd, CMD_MOD03) == 0) {
+            if (s_sm_mutex) xSemaphoreTake(s_sm_mutex, portMAX_DELAY);
+            s_sm.locked = false;
+            if (s_sm_mutex) xSemaphoreGive(s_sm_mutex);
+        } else if (strcmp(cmd, CMD_MOD01) == 0) {
+            if (s_sm_mutex) xSemaphoreTake(s_sm_mutex, portMAX_DELAY);
+            s_sm.locked = true;
+            if (s_sm_mutex) xSemaphoreGive(s_sm_mutex);
+        }
+        ESP_LOGI(TAG, "[huart2] Current Mode: %s. Mode switched successfully!", cmd);
+        gatt_notify_abf2_str(MSG_ACK01);
     } else {
-        gatt_notify_abf2_str(MSG_UNKNOWN_CMD "*");
+        ESP_LOGW(TAG, "[huart2] %s", MSG_UNKNOWN_CMD);
+        gatt_notify_abf2_str(MSG_ACK04);
     }
 }
 
@@ -247,6 +303,7 @@ static void handle_stream_bytes(size_t len) {
             done_spec = s_sm.spec;
             complete = true;
             if (s_sm.spec->emit_boot_info) {
+                s_sm.staged_fw = true;
                 s_sm.applied = true;
             }
             set_state_locked(SM_IDLE);
@@ -263,15 +320,14 @@ static void handle_stream_bytes(size_t len) {
         ESP_LOGW(TAG, "Stream oversize at %u B -> %s", (unsigned)cnt, err_msg);
         gatt_notify_abf2_str(err_msg);
     } else if (complete && done_spec) {
-        char echo[96];
-        snprintf(echo, sizeof(echo), MSG_RECEIVED_FMT "*", done_spec->kind_label, (unsigned)cnt);
-        ESP_LOGI(TAG, "Stream complete: %s", echo);
-        gatt_notify_abf2_str(echo);
-        gatt_notify_abf2_str(done_spec->success_msg);
+        ESP_LOGI(TAG, "[huart2] Received %s file size %u bytes.",
+                 done_spec->kind_label, (unsigned)cnt);
+        ESP_LOGI(TAG, "[huart2] %s", done_spec->success_msg);
         if (done_spec->emit_boot_info) {
-            gatt_notify_abf2_str(MSG_BOOT_INFO_SUCCESS "*");
+            ESP_LOGI(TAG, "[huart2] %s", MSG_BOOT_INFO_SUCCESS);
         }
-        gatt_notify_abf2_str(MSG_ACK05 "*");
+        /* Real STM32 huart6 (flag=1) notifies ACK01 upon writing final block */
+        gatt_notify_abf2_str(MSG_ACK01);
     }
 }
 
