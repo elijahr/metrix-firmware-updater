@@ -97,13 +97,15 @@ proc flushRx*(p: Stm32Protocol): Future[void] {.async.} =
 proc enableDebugMode*(p: Stm32Protocol; timeoutMs = 3000): Future[void] {.async.} =
   ## Switch STM32 into MOD03 debug mode so wired huart2 prints verbose status.
   ## v1.0.1 does not implement MOD03* and replies Unknown OTA request (ignored).
+  ## If reader is in status 11 (CMD97), switch_mode replies "Cannot switch mode now" / ACK03.
   p.clearBuffer()
   await p.sendCommand(CmdModeDebug)
   try:
     discard await p.expectReply(
-      @[MatchModeSwitched, "Current Mode:", MatchUnknownCmd, AckOk, AckUnknown],
+      @[MatchModeSwitched, "Current Mode:", "Cannot switch mode now",
+        MatchUnknownCmd, AckOk, AckUnknown, AckFlashErr],
       timeoutMs, allowUnknown = true)
-  except TimeoutError:
+  except UpdaterError:
     discard
   p.clearBuffer()
 

@@ -265,4 +265,5 @@ method startNotify*(t: WebSerialTransport; uuid: cstring; cb: NotifyCb): Future[
 method onDisconnect*(t: WebSerialTransport; cb: DisconnectCb) =
   t.discCb = cb
 method supportsWriteResponse*(t: WebSerialTransport; uuid: cstring): bool = false
+method isSerial*(t: WebSerialTransport): bool = true
 method cycleBaud*(t: WebSerialTransport): Future[void] = t.doCycleBaud()

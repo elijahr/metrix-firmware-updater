@@ -88,8 +88,8 @@ The STM32 command parser (`0x0801c698`, `flag` in `r1`) behaves differently depe
 
 | Command | `v1.0.1` Live Hardware (`huart2`) | `v2.0.0` (`flag = 0` USB-C) | `v2.0.0` (`flag = 1` BLE) |
 |---|---|---|---|
-| `MOD03*` | `Unknown OTA request` | `Current Mode: debug. Mode switched successfully!` (`status=4`, `[0x200005b4]=1`) | `ACK01` (logs mode switch to `huart2` if enabled) |
-| `CMD98*` | `Unknown OTA request` | `^^^^^Reader unlocked...` (`status 11 -> 4`) | `ACK01` |
+| `MOD03*` | `Unknown OTA request` | `Current Mode: debug. Mode switched successfully!` (`status == 4`, `[0x200005b4]=1`); or `Cannot switch mode now...` if `status != 4` | Silent on success (`status == 4`, logs only to `huart2`); **`ACK03`** if `status != 4` (`0x0801c63c`) |
+| `CMD98*` | `Unknown OTA request` | `^^^^^Reader unlocked...` (`status 11 -> 4`, or `11 -> 3` if cartridge inserted) | `ACK01` |
 | `CMD97*` | `Unknown OTA request` | `^^^^^Reader locked...` (`status 4 -> 11`) | `ACK01` |
 | `CMD17*` | `Unknown OTA request` | `^<SN>/<mcu>/<355>/<chip>/<assay>/<pn>^...\r\n` | `^...^...\r\n` + `ACK01` |
 | `CMD10*` | 16-line key/value report + `Device meta data report done!` | Same 16-line key/value report | Same 16-line report + `ACK01` |
@@ -97,7 +97,25 @@ The STM32 command parser (`0x0801c698`, `flag` in `r1`) behaves differently depe
 | Raw stream completion | `Received ...` + `... updated successfully!` (+ `Boot info ...` for `CMD03`) | Same verbose completion lines | `ACK01` (`ACK03` on flash error) |
 | `CMD04*` | Resets (`__NVIC_SystemReset`); `v1.0.1` updates require physical power cycle per iOS app logs | Resets (`__NVIC_SystemReset`) | `ACK01` then resets |
 
-> **Why `CMD98*` is optional for OTA (`0x0801c6de..0x0801c6fc`):** In `v2.0.0`, `CMD01*`..`CMD04*`, `CMD10*`, and `CMD17*` are only gated by `_reader_status` in `{1, 2, 3, 5}` (`BOOTING`, `SENSOR_LOADED`, `TESTING`, `BOOT_FAILED`). `_reader_status == 11` (`LOCKED` via `CMD97*`/`MOD01`) blocks diagnostic cartridge runs (`0x0801e1a0`), not OTA commands — explaining why the vendor iOS app's command table (`0x0EEF88`) contains only `CMD01*`, `CMD02*`, `CMD03*`, `CMD04*`, and `CMD17*`.
+> **Why `CMD98*` is optional for OTA — and why `CMD97*` blocks clinical tests (`0x0801c6de..0x0801c6fc`, `0x0801e1a0`):**
+> - In `v2.0.0`, OTA commands (`CMD01*`..`CMD04*`, `CMD10*`, `CMD17*`) are only blocked when `_reader_status` is in `{1, 2, 3, 5}` (`BOOTING`, `SENSOR_LOADED`, `TESTING`, `BOOT_FAILED`). `_reader_status == 11` (`STATION_LOCKED`) allows OTA commands cleanly.
+> - However, `_reader_status == 11` **blocks starting any clinical cartridge test** (`0x0801e1a0`, and `MOD03*`/`MOD00*` also fail with `"Cannot switch mode now"` / `ACK03` while `status == 11`). Unless cleared by `CMD98*` or a power-cycle (reboot resets status to `4`), a reader left re-locked via `CMD97*` appears dead to cartridge insertion. For bench/standalone workflows, `#chk-relock` defaults to unchecked in [index.html](file:///Users/eek/Development/metrix-firmware-updater/public/index.html).
+> - Because `switch_mode` (`0x0801c5f8..0x0801c66a`) emits **no** BLE reply on success and `ACK03` if status `!= 4` (while BLE `flag = 1` bypasses `[0x200005b4]` anyway), `sequencers.nim` calls `enableDebugMode` (`MOD03*`) strictly on wired serial transports (`transport.isSerial()`).
+
+### 2.2b `_reader_status` State Machine & Clinical Test Execution (`0x0801dfec`, `0x08011ecc`, `0x0801e160`)
+
+| `_reader_status` | Meaning | Source Addresses & Transitions |
+|---|---|---|
+| `1` | `BOOTING` | Set at start of `bootInit` (`0x0801e00a`) |
+| `2` | `TESTING` | Set when `loadSensorConfig` (`0x08012504`) + `loadAssayManager` (`0x08011870`) succeed (`0x0801e204`) |
+| `3` | `SENSOR_LOADED` | Set after 3 debounce ticks reading non-zero sensor GPIO (`0x08011ecc` when `status == 4`, or `CMD98*` with cartridge inserted at `0x0801d0e0`) |
+| `4` | `READY` (Idle) | Set on boot once cartridge slot reads `0` (`0x0801e10e`), after cartridge removal (`0x08011f84..0x08011fe8`), or on `CMD98*` (`0x0801d0d8`) |
+| `5` | `BOOT_FAILED` | Hardware self-check `0x0801e418` failed (`0x0801e080`) |
+| `6` | `TEST_FAILED` | Assay stage or result calling failed (`0x0801e744`, `0x0801eabe`) |
+| `7` | `ERROR` | Booted with cartridge inserted (`0x0801e0f8`), unrecognized sensor GPIO (`0x0801e328`), or missing/corrupt Chip/Assay config (`0x0801e1e2`, `0x0801e1fc`); clears to `4` on cartridge removal |
+| `8` | `TEST_FINISHED_SUCCESS` | Set at `0x0801e6ce`; waits at `0x0801e374` (`0x0801dfa8`) until cartridge removed (`8 -> 4`) |
+| `10` | `SENSOR_ERROR` | Sensor fault during debounce (`0x08011f76`) |
+| `11` | `STATION_LOCKED` | Set by `CMD97*` (`0x0801d082`) or `MOD01*`; blocks test loop (`0x0801e1a0`) until `CMD98*` or reboot |
 
 ### 2.3 Binary Streaming Pacing & 256-Byte Boundary Clamping
 
@@ -185,3 +203,12 @@ If both application and bootloader fail to enumerate:
 1. Open the enclosure to access PCBA **`801-00009_RevA`**.
 2. **STM32L4 Recovery:** Connect an ST-Link to the STM32 **SWD** header (`SWDIO`, `SWCLK`, `NRST`, `GND`) or assert `BOOT0` high during reset to enter the immutable ST ROM DFU/UART bootloader (`AN2606`, USB DFU / `USART1` `0x08000000`). Note: read protection (`RDP` Level 1/2) may lock SWD readout; mass erase recovers the chip only if RDP Level 2 is not set.
 3. **ESP32-S3-WROOM-1 Recovery:** Pull `GPIO0` low during reset to enter the ESP32-S3 ROM download mode and re-flash `esp32_ble_ota-v1.0.6.bin` over `UART0` (`TXD0`/`RXD0`).
+
+---
+
+## 5. End-to-End Emulated Verification (No Physical Hardware Touched)
+
+Two complementary automated E2E suites verify the full update lifecycle, post-flash version/checksum verification, clinical cartridge test execution across all four shipped assay profiles (`1: COVID FLU`, `3: DEMO`, `6: COVID 510K`, `7: COVID`), and error/lock recovery without touching real hardware:
+
+1. **Nim Emulator E2E Suite ([test_e2e_emulator.nim](file:///Users/eek/Development/metrix-firmware-updater/tests/test_e2e_emulator.nim)):** Drives the production Nim `runConfig`, `runApp`, and `runEsp32Ota` sequencers against [fake_device.nim](file:///Users/eek/Development/metrix-firmware-updater/src/metrix/fake_device.nim) (`bleMode` and `v101Mode` USB-C), verifying byte-for-byte `chipSlot`, `assaySlot`, `activeSlot`, cleared Page 31 `bootFlagPage31`, `CMD17*`/`CMD10*`/`BLE01*` version readbacks, `CMD97*`/`CMD98*` station-lock behavior, corrupt-config `status = 7` handling, and post-update clinical cartridge completion (`status 4 -> 3 -> 2 -> 8 -> 4`). Run via `nimble test`.
+2. **ARM Cortex-M4F Real-Binary Unicorn Harness ([e2e_unicorn_harness.py](file:///Users/eek/Development/metrix-firmware-updater/scripts/e2e_unicorn_harness.py)):** Loads the actual `STM32_Application-v2.0.0-gen2.2-main.bin` binary into Unicorn Engine with erased flash slots, executes real `CMD01*`/`CMD02*`/`CMD03*` flash programming (`0x0801d458`, `0x0801d2c4`, `0x0801d5ec`, `0x0801d234`, `0x0801d7c8`) and `CMD04*` reset across both `flag=1` (BLE) and `flag=0` (USB-C), verifies `0x2A000`/`0x2FFFC` SHA-256 + staging copy, cold-boots `0x0801dfec`, verifies `MOD03*` `[0x200005b4]` gating, runs all four clinical profiles through `0x08011ecc` + `0x0801e160` + `0x0801e470`, tests `CMD97*` (`ACK03` on `MOD03*` + blocked test until `CMD98*`), and checks `status = 7 -> 4` recovery on invalid sensor slots. Runs standalone via `uv run --with unicorn python3 scripts/e2e_unicorn_harness.py` and automatically inside `nimble test` when local payloads are present.

@@ -20,5 +20,6 @@ method startNotify*(t: Transport; uuid: cstring; cb: NotifyCb): Future[void] {.b
 method onDisconnect*(t: Transport; cb: DisconnectCb) {.base.} =
   raise newException(Defect, "Transport.onDisconnect not implemented")
 method supportsWriteResponse*(t: Transport; uuid: cstring): bool {.base.} = false
+method isSerial*(t: Transport): bool {.base.} = false
 proc noopAsync(): Future[void] {.async.} = discard
 method cycleBaud*(t: Transport): Future[void] {.base.} = noopAsync()

@@ -112,6 +112,8 @@ method onDisconnect(t: PostRebootGateTransport; cb: DisconnectCb) =
   t.inner.onDisconnect(cb)
 method supportsWriteResponse(t: PostRebootGateTransport; uuid: cstring): bool =
   t.inner.supportsWriteResponse(uuid)
+method isSerial(t: PostRebootGateTransport): bool =
+  t.inner.isSerial()
 
 method cycleBaud(t: PostRebootGateTransport): Future[void] =
   inc t.cycleCount

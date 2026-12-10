@@ -60,7 +60,8 @@ proc pollVersion(ctx: UpdateContext; oldV: string): Future[string] {.async.} =
   while nowMs() < deadline:
     var needCycle = false
     try:
-      await ctx.protocol.enableDebugMode(min(400, ctx.tVersionStep))
+      if ctx.transport.isSerial():
+        await ctx.protocol.enableDebugMode(min(400, ctx.tVersionStep))
       let v = await ctx.protocol.version(ctx.tVersionStep)
       let s = v{"mcu_firmware_version"}.getStr
       if s.len > 0 and s != oldV: return s
@@ -77,7 +78,8 @@ proc pollVersion(ctx: UpdateContext; oldV: string): Future[string] {.async.} =
 proc stm32FlashPhase(ctx: UpdateContext; cmd, prompt: string; expectedSize: int;
                      confirmMsg: string): Future[void] {.async.} =
   await ctx.protocol.flushRx()
-  await ctx.protocol.enableDebugMode(min(1000, ctx.tPrompt))
+  if ctx.transport.isSerial():
+    await ctx.protocol.enableDebugMode(min(1000, ctx.tPrompt))
   await ctx.protocol.unlock(ctx.tPrompt)
   if not (await ctx.confirm(confirmMsg)):
     raise newException(UpdaterError, "aborted by operator")   # D-3
@@ -107,7 +109,8 @@ proc runApp*(ctx: UpdateContext): Future[AppResult] {.async.} =
   discard validatePayload(pkStm32App, ctx.payloadBytes)      # §4.1, before any BLE/USB write
   await ctx.protocol.start()
   await ctx.protocol.flushRx()
-  await ctx.protocol.enableDebugMode(min(1000, ctx.tPrompt))
+  if ctx.transport.isSerial():
+    await ctx.protocol.enableDebugMode(min(1000, ctx.tPrompt))
   let before = await ctx.protocol.version(ctx.tPrompt)
   await stm32FlashPhase(ctx, CmdFirmware, MatchPromptFirmware, Stm32AppSize,
     "About to flash the STM32 application (staging slot 0x08040000). Proceed?")

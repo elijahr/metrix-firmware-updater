@@ -68,6 +68,8 @@ static const stream_spec_t SPEC_CHIP = {
 static struct {
     bool locked;
     bool applied;
+    bool applied_chip;
+    bool applied_assay;
     bool staged_fw;
     sm_state_t state;
     const stream_spec_t *spec;
@@ -204,21 +206,33 @@ static void dispatch_cmd(const char *cmd) {
         gatt_notify_abf2_str(MSG_ACK01);
     } else if (strcmp(cmd, CMD_APP_VERSION) == 0) {
         bool applied = false;
+        bool applied_chip = false;
+        bool applied_assay = false;
         if (s_sm_mutex) xSemaphoreTake(s_sm_mutex, portMAX_DELAY);
         applied = s_sm.applied;
+        applied_chip = s_sm.applied_chip;
+        applied_assay = s_sm.applied_assay;
         if (s_sm_mutex) xSemaphoreGive(s_sm_mutex);
-        const char *ver = applied ? MSG_NEW_MCU_VERSION : MSG_OLD_MCU_VERSION;
+        const char *mcu_v = applied ? MSG_NEW_MCU_VERSION : MSG_OLD_MCU_VERSION;
+        const char *chip_v = applied_chip ? MSG_NEW_MCU_VERSION : MSG_OLD_MCU_VERSION;
+        const char *assay_v = applied_assay ? MSG_NEW_MCU_VERSION : MSG_OLD_MCU_VERSION;
         char reply[160];
         snprintf(reply, sizeof(reply), "^%s/%s/2.2.0/%s/%s/822-00011^...\r\n",
-                 METRIX_READER_SN, ver, ver, ver);
+                 METRIX_READER_SN, mcu_v, chip_v, assay_v);
         gatt_notify_abf2_str(reply);
         gatt_notify_abf2_str(MSG_ACK01);
     } else if (strcmp(cmd, CMD_META_REPORT) == 0) {
         bool applied = false;
+        bool applied_chip = false;
+        bool applied_assay = false;
         if (s_sm_mutex) xSemaphoreTake(s_sm_mutex, portMAX_DELAY);
         applied = s_sm.applied;
+        applied_chip = s_sm.applied_chip;
+        applied_assay = s_sm.applied_assay;
         if (s_sm_mutex) xSemaphoreGive(s_sm_mutex);
-        const char *ver = applied ? MSG_NEW_MCU_VERSION : MSG_OLD_MCU_VERSION;
+        const char *mcu_v = applied ? MSG_NEW_MCU_VERSION : MSG_OLD_MCU_VERSION;
+        const char *chip_v = applied_chip ? MSG_NEW_MCU_VERSION : MSG_OLD_MCU_VERSION;
+        const char *assay_v = applied_assay ? MSG_NEW_MCU_VERSION : MSG_OLD_MCU_VERSION;
         char meta[512];
         snprintf(meta, sizeof(meta),
                  "PCBA - SN: B2021226001746\r\n"
@@ -229,7 +243,7 @@ static void dispatch_cmd(const char *cmd) {
                  "Chip Config Version: %s\r\n"
                  "Assay Manager Version: %s\r\n"
                  "Device meta data report done!\r\n",
-                 METRIX_READER_SN, ver, ver, ver);
+                 METRIX_READER_SN, mcu_v, chip_v, assay_v);
         gatt_notify_abf2_str(meta);
         gatt_notify_abf2_str(MSG_ACK01);
     } else if (strcmp(cmd, CMD_FIRMWARE) == 0) {
@@ -253,17 +267,29 @@ static void dispatch_cmd(const char *cmd) {
         gatt_notify_abf2_str(MSG_ACK01);
     } else if (strcmp(cmd, CMD_MOD00) == 0 || strcmp(cmd, CMD_MOD01) == 0 ||
                strcmp(cmd, CMD_MOD02) == 0 || strcmp(cmd, CMD_MOD03) == 0) {
-        if (strcmp(cmd, CMD_MOD03) == 0) {
-            if (s_sm_mutex) xSemaphoreTake(s_sm_mutex, portMAX_DELAY);
-            s_sm.locked = false;
-            if (s_sm_mutex) xSemaphoreGive(s_sm_mutex);
-        } else if (strcmp(cmd, CMD_MOD01) == 0) {
-            if (s_sm_mutex) xSemaphoreTake(s_sm_mutex, portMAX_DELAY);
-            s_sm.locked = true;
-            if (s_sm_mutex) xSemaphoreGive(s_sm_mutex);
+        int cur_status = 4;
+        int req_status = 4;
+        if (s_sm_mutex) {
+            xSemaphoreTake(s_sm_mutex, portMAX_DELAY);
+            cur_status = s_sm.locked ? 11 : 4;
+            if (strcmp(cmd, CMD_MOD01) == 0) {
+                req_status = 11;
+            } else if (strcmp(cmd, CMD_MOD02) == 0) {
+                req_status = 3;
+            }
+            if (cur_status == req_status) {
+                /* switch_mode (0x0801c642) only switches when current status == req_status */
+                s_sm.locked = (req_status == 11);
+            }
+            xSemaphoreGive(s_sm_mutex);
         }
-        ESP_LOGI(TAG, "[huart2] Current Mode: %s. Mode switched successfully!", cmd);
-        gatt_notify_abf2_str(MSG_ACK01);
+        if (cur_status != req_status) {
+            ESP_LOGW(TAG, "[huart2] Cannot switch mode now. Current status: %d, required status: %d",
+                     cur_status, req_status);
+            gatt_notify_abf2_str(MSG_ACK03);
+        } else {
+            ESP_LOGI(TAG, "[huart2] Current Mode: %s. Mode switched successfully!", cmd);
+        }
     } else {
         ESP_LOGW(TAG, "[huart2] %s", MSG_UNKNOWN_CMD);
         gatt_notify_abf2_str(MSG_ACK04);
@@ -302,9 +328,13 @@ static void handle_stream_bytes(size_t len) {
             stop_stream_timer();
             done_spec = s_sm.spec;
             complete = true;
-            if (s_sm.spec->emit_boot_info) {
+            if (s_sm.spec->state == SM_STREAM_FW) {
                 s_sm.staged_fw = true;
                 s_sm.applied = true;
+            } else if (s_sm.spec->state == SM_STREAM_ASSAY) {
+                s_sm.applied_assay = true;
+            } else if (s_sm.spec->state == SM_STREAM_CHIP) {
+                s_sm.applied_chip = true;
             }
             set_state_locked(SM_IDLE);
             s_sm.spec = NULL;

@@ -190,8 +190,8 @@
         <input id="file-esp32" type="file" accept=".bin" disabled>
       </div>
       <div class="row">
-        <input id="chk-relock" type="checkbox" checked>
-        <label for="chk-relock">Re-lock reader (<code>CMD97</code>) after STM32 update</label>
+        <input id="chk-relock" type="checkbox">
+        <label for="chk-relock">Station-lock reader (<code>CMD97</code>) after STM32 update (leaves status=11; requires <code>CMD98</code> or power-cycle before running a cartridge test)</label>
       </div>
       <div class="inline-err" id="file-error" role="alert"></div>
     </section>
