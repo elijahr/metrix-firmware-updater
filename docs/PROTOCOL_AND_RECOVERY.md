@@ -28,20 +28,35 @@ Every internal flash address below was verified by tracing flash erase/program c
 | `0x08070000`–`0x08077FFF` | 224–239 | 32 KB | **Assay Configuration Slot** | `CMD02*` (`0x0801d2c4`, exact 32,768 B = 128 × 256 B) |
 | `0x08078000`–`0x0807FFFF` | 240–255 | 32 KB | **Chip Selection Configuration Slot** | `CMD01*` (`0x0801d458`, exact 32,768 B = 128 × 256 B) |
 
-> **Important correction over early notes:** Static tools initially guessed `0x08020000` as the link base because `0x08010000` contains no code in the `v2.0.0` binary's first bytes—Wait: `Reset_Handler` (`vec[1] = 0x08021d51`) lies at file offset `0x11d50`, proving `0x08021d50 - 0x11d50 = 0x08010000`, and `_sidata = 0x080391a8` lies at file offset `0x291a8`. There is zero overlap between the active app (`0x08010000`–`0x0803FFFF`) and the staging slot (`0x08040000`–`0x0806FFFF`).
+> **Verification proof of `0x08010000` link base:** In `STM32_Application-v2.0.0-gen2.2-main.bin`, `Reset_Handler` (`vec[1] = 0x08021d51`) resides at file offset `0x11d50` (`0x08021d50 - 0x11d50 = 0x08010000`), `SCB->VTOR = 0x08010000` at file offset `0x10e88`, and string literal pool pointers satisfy `VMA - file_offset == 0x08010000` (e.g., `"CMD01"` at file offset `0x2684c` is referenced as `0x0803684c`). The 192 KB active slot (`0x08010000`–`0x0803FFFF`) and 192 KB staging slot (`0x08040000`–`0x0806FFFF`) are contiguous across the 512 KB flash with zero overlap.
 
-### 1.2 External 16 MB QSPI Flash (`QUADSPI @ 0xA0001000`)
+### 1.2 Storage Split: Internal Flash vs. I2C EEPROM vs. External 16 MB QSPI Flash
 
-The external QSPI chip holds:
-- **Factory metadata (`CMD10*` / `CMD07*` / `CMD11*` / `CMD14*`):** `PCBA - SN`, `PCBA - LOT`, `PCBA - REF`, `Reader - SN`, `Reader - LOT`, `Reader - REF`, `Device Name`, `Manufacturer`, `FCC`, `Firmware Part Number`, and reserved slots. It is NOT overwritten by `CMD01`–`CMD04`.
-- **Saved diagnostic test results (`CMD05*` / `CMD06*` / `CMD08*`).**
+Empirical disassembly (`0x08011e34`, `0x080124b4`, `0x080183f8`–`0x0801885c`, `0x08016844`) shows **three distinct non-volatile metadata stores**:
+
+1. **Internal Flash Config Slots (`Chip Config Version` & `Assay Manager Version`):**
+   - `getChipConfigVersion` (`0x080124b4`) reads the NUL-terminated ASCII version string directly from internal flash at **`0x08078700`** (`0x08078000 + 0x0700`, holding `"v2.0.0-gen2.2"` in `STM32_Config_Chip`).
+   - `getAssayManagerVersion` (`0x08011e34`) reads the NUL-terminated ASCII version string directly from internal flash at **`0x08070041`** (`0x08070000 + 0x0041`, right after `stage_cnt` at `0x08070040`, holding `"v2.0.0-gen2.2"` in `STM32_Config_Assay`).
+   - These two version strings are **never** stored in I2C EEPROM; flashing `CMD01*` and `CMD02*` updates them immediately.
+   - **Critical operational rule (`0x0801e1c6`):** At boot (`0x0801dfec`), `main` zeroes the config RAM structs (`0x08011e88`, `0x08011848`) and does **not** parse `0x08070000` or `0x08078000` until a physical test sensor/cartridge is inserted (`0x080120c8 != 0`), at which point `loadSensorConfig` (`0x08012504`) and `loadAssayManager` (`0x08011870`, which calls `__assert_func` if `stage_cnt == 0 || stage_cnt > 12`) execute. **Never leave a cartridge/sensor inserted during a firmware update.**
+
+2. **I2C EEPROM (`0x080183f8` / `0x0801843c`, `"I2C write mem error!"`):**
+   - `0x00`–`0x90`: Factory ID strings (`PCBA - SN`, `PCBA - LOT`, `PCBA - REF`, `Reader - SN`, `Reader - LOT`, `Reader - REF`, `Device Name`, `Manufacturer`, `FCC`).
+   - `0xA8` (`16` B): `MCU Firmware Version` — automatically checked and overwritten with `"v2.0.0"` on first boot by `0x0801885c` (`"New MCU firmware version: v2.0.0"`).
+   - `0xB8` (`16` B): `Firmware Part Number` (`CMD14*`, read by `0x08018704`).
+   - `0xC8` (`16` B): `Reserved Two` (`CMD15*`, read by `0x08018732`).
+   - `0xD8` (`16` B): `Reserved Three` (`CMD16*`, read by `0x08018760`).
+   - `0xFC` (`4` B LE): Diagnostic test counter (`0x0801878e` / `0x080187d8`).
+   - None of `CMD01`–`CMD04` overwrite EEPROM `0x00..0x90`, and diagnostic results/traces (`CMD05*` / `CMD06*` / `CMD08*` / `CMD12*`) live in **External 16 MB QSPI Flash (`QUADSPI @ 0xA0001000`)**.
 
 ### 1.3 STM32 Bootloader Integrity Trailer (`0x2A000` and `0x2FFFC`)
 
 Although the STM32 application does not hash the incoming UART stream itself (counting only exact byte counts), `STM32_Application-v2.0.0-gen2.2-main.bin` carries a cryptographic trailer verified by the `0x08000000` bootloader:
 - **Offset `0x2FFFC..0x30000` (4 B LE):** `0x0002A000` (length of hashed image body `L`).
 - **Offset `L .. L + 32` (`0x2A000..0x2A020`, 32 B):** `SHA-256(image[0 : 0x2A000])` = `e232a0ffba9e12ec877b0b6b2fe7aba1cfdf631b4b13d20ec0bd9607660edea7`.
-- **Offset `L + 32 .. L + 160` (`0x2A020..0x2A0A0`, 128 B):** 128-byte signature block.
+- **Offset `L + 32 .. L + 160` (`0x2A020..0x2A0A0`, 128 B):** High-entropy 128-byte (1024-bit) cryptographic signature block (`6f6ee348...0b15a044`), followed by `0x00` padding up to `0x2FFFC`.
+
+**Custom-firmware implication:** Official vendor images pass because they carry this valid digest and 128-byte signature. If the immutable `0x08000000` bootloader validates that 128-byte signature (e.g., RSA-1024) in addition to the SHA-256 digest, custom/modified STM32 application builds flashed over `CMD03*` will be rejected by the bootloader without SWD key/bootloader replacement. Neither `STM32_Config_Assay` nor `STM32_Config_Chip` contains a hash or signature trailer.
 
 Our pre-flight validator in [payloads.nim](file:///Users/eek/Development/metrix-firmware-updater/src/metrix/payloads.nim) verifies both the Cortex-M4F vector table and this `0x2A000`/`0x2FFFC` SHA-256 trailer before transmitting any bytes.
 
@@ -60,31 +75,44 @@ The STM32 command parser (`0x0801c698`, `flag` in `r1`) behaves differently depe
 
 | Path | STM32 Peripheral | Observed Baud / Framing | TX Helper | Response Style |
 |---|---|---|---|---|
-| **USB-C (CH340)** | `USART2` (`huart2 @ 0x200064f4`) | **`460800 8N1`** on live hardware (`115200` nominal in `0x08021a34`) | `0x0801c34c` (`flag = 0`) | Verbose ASCII lines (`\r\n`), gated in `v2.0.0` by `[0x200005b4]` until `MOD03*`/`MOD01*` |
-| **BLE Bridge (ESP32)** | `USART6` (`huart6 @ 0x20006464`) | `115200 8N1` (`GPIO17`/`GPIO18` on ESP32) | `0x0801c3a0` (`flag = 1`) | Compact tokens (`ACK01`..`ACK05`) + `^...^` for `CMD17*` (always active) |
+| **USB-C (CH340)** | `USART2` (`huart2 @ 0x200064f4`) | `460800 8N1` on `v1.0.1`; `115200 8N1` on `v2.0.0` (`0x08021a40`, `SYSCLK=64MHz`) | `0x0801c34c` (`flag = 0`) | Verbose ASCII lines (`\r\n`), gated in `v2.0.0` by `[0x200005b4]` until `MOD03*`/`MOD01*` |
+| **BLE Bridge (ESP32)** | `USART1` (`0x20006464 @ 0x40013800`, labeled `huart6` in earlier notes) | `115200 8N1` (`0x080219a8`, `GPIO17`/`GPIO18` on ESP32 `UART_NUM_1` `0x4200dc44`) | `0x0801c3a0` (`flag = 1`) | Compact tokens (`ACK01`..`ACK05`) + `^...^` for `CMD17*` (always active) |
 
 ### 2.1 Framing Rules & Quirks
 1. **8-byte command buffer (`0x20006064` / `0x20006070`):** Commands accumulate byte-by-byte until `'*'` (`0x2A`). Sending `> 7` non-`*` characters resets the buffer and prints `"Command too long, please re-send!\r\n"`.
 2. **Never append `\r` or `\n`:** Trailing `\r\n` stays in the buffer and prefixes the next command! Always send a bare `'*'` first after opening a serial port to flush any line noise (`b'\x88\x04\xffD\xfe'` observed on CH340 power-up).
-3. **`v2.0.0` wired serial gate `[0x200005b4]`:** On `v2.0.0`, `debug_print_enable` (`0x200005b4`) is cleared to `0` at the end of boot (`0x0801e114`), causing `huart2` (`flag = 0`) to ignore non-`MOD` commands until `MOD03*` or `MOD01*` is received.
-4. **Why `460800` baud on live `v1.0.1` `/dev/cu.usbserial-10`:** Empirically measured on `/dev/cu.usbserial-10`: `460800 8N1` yields clean ASCII, while `115200` yields 6-byte bit-misframed garbage. Our Web Serial transport auto-probes `460800` first (`*MOD03*`), falling back to `115200` if needed.
+3. **`v2.0.0` wired serial gate `[0x200005b4]` (`0x0801e116` & `0x0801c6ca`):** On `v2.0.0`, `debug_print_enable` (`0x200005b4`) is cleared to `0` at the end of `main` boot init (`0x0801e114`–`0x0801e118`), causing `huart2` (`flag = 0`) to silently ignore all non-`MOD` commands (`0x0801c6ae`–`0x0801c6ca`) until `MOD03*` or `MOD01*` is received. Because this reset happens on **every reboot**, `pollVersion` and `runApp`/`runConfig` ([sequencers.nim](file:///Users/eek/Development/metrix-firmware-updater/src/metrix/sequencers.nim)) send `MOD03*` (`enableDebugMode`) both initially and inside every post-reboot poll iteration before `CMD17*` / `CMD97*`.
+4. **`v1.0.1` (`460800`) -> `v2.0.0` (`115200`) USB-C baud transition (`0x0802086c` / `0x08021a34`):** Empirically measured on live `v1.0.1` `/dev/cu.usbserial-10`: `460800 8N1` yields clean ASCII while `115200` yields 6-byte misframed data. By contrast, disassembly of `STM32_Application-v2.0.0-gen2.2-main.bin` shows `SystemClock_Config` (`0x0802086c`) running internal `HSI = 16 MHz` through `PLL M=1, N=8, R=2` (`SYSCLK = PCLK1 = PCLK2 = 64 MHz`), with `MX_USART1_UART_Init` (`0x0802199c`), `MX_USART2_UART_Init` (`0x08021a34`), and `MX_USART3_UART_Init` (`0x08021acc`) all initializing `BaudRate = 0x1c200` (`115,200` baud) — matching `esp32_ble_ota-v1.0.6.bin` `uart_init` (`0x4200dc44`) on `UART_NUM_1` (`115,200` baud). Accordingly, `WebSerialTransport` ([transport_webserial.nim](file:///Users/eek/Development/metrix-firmware-updater/src/metrix/transport_webserial.nim)) probes `460800` then `115200` on initial connect, and `pollVersion` calls `cycleBaud()` on timeout so a USB-C upgrade from `v1.0.1` to `v2.0.0` automatically follows the baud switch across reboot.
 
 ### 2.2 Firmware Version Differences (`v1.0.1` Live Unit vs. `v2.0.0` IPA Binary)
 
 | Command | `v1.0.1` Live Hardware (`huart2`) | `v2.0.0` (`flag = 0` USB-C) | `v2.0.0` (`flag = 1` BLE) |
 |---|---|---|---|
 | `MOD03*` | `Unknown OTA request` | `Current Mode: debug. Mode switched successfully!` (`status=4`, `[0x200005b4]=1`) | `ACK01` (logs mode switch to `huart2` if enabled) |
-| `CMD98*` | `Unknown OTA request` (no lock gate) | `^^^^^Reader unlocked...` (`status 11 -> 4`) | `ACK01` |
+| `CMD98*` | `Unknown OTA request` | `^^^^^Reader unlocked...` (`status 11 -> 4`) | `ACK01` |
 | `CMD97*` | `Unknown OTA request` | `^^^^^Reader locked...` (`status 4 -> 11`) | `ACK01` |
 | `CMD17*` | `Unknown OTA request` | `^<SN>/<mcu>/<355>/<chip>/<assay>/<pn>^...\r\n` | `^...^...\r\n` + `ACK01` |
 | `CMD10*` | 16-line key/value report + `Device meta data report done!` | Same 16-line key/value report | Same 16-line report + `ACK01` |
 | `CMD01*`/`CMD02*`/`CMD03*` (erase prompt) | Verbose `Clean up ...` + `Please send ...` | Verbose `Clean up ...` + `Please send ...` | `ACK05` |
 | Raw stream completion | `Received ...` + `... updated successfully!` (+ `Boot info ...` for `CMD03`) | Same verbose completion lines | `ACK01` (`ACK03` on flash error) |
-| `CMD04*` | Applies staged image & resets (`__NVIC_SystemReset`) | Resets (`__NVIC_SystemReset`) | `ACK01` then resets |
+| `CMD04*` | Resets (`__NVIC_SystemReset`); `v1.0.1` updates require physical power cycle per iOS app logs | Resets (`__NVIC_SystemReset`) | `ACK01` then resets |
 
-### 2.3 Binary Streaming Pacing (256-Byte Flash Write Window)
+> **Why `CMD98*` is optional for OTA (`0x0801c6de..0x0801c6fc`):** In `v2.0.0`, `CMD01*`..`CMD04*`, `CMD10*`, and `CMD17*` are only gated by `_reader_status` in `{1, 2, 3, 5}` (`BOOTING`, `SENSOR_LOADED`, `TESTING`, `BOOT_FAILED`). `_reader_status == 11` (`LOCKED` via `CMD97*`/`MOD01`) blocks diagnostic cartridge runs (`0x0801e1a0`), not OTA commands — explaining why the vendor iOS app's command table (`0x0EEF88`) contains only `CMD01*`, `CMD02*`, `CMD03*`, `CMD04*`, and `CMD17*`.
 
-During `CMD01`/`CMD02`/`CMD03`, `HAL_UART_Receive(huart, &b, 1, 0xFFFFFFFF)` polls single bytes into a 256-byte stack buffer (`0x0801d2c4`, `0x0801d458`, `0x0801d5ec`). Every 256 bytes, the STM32 halts UART polling to execute `0x0801d7c8` (`FLASH_Program` for 32 × 64-bit doublewords ≈ 2.8 ms on STM32L4). Unpaced writes over 256-byte boundaries risk `USART_ISR_ORE` overrun, causing a silent byte drop (`"file is incomplete"`). Writing **128-byte chunks** with a mandatory **>= 10 ms pause at every 256-byte boundary** (`sequencers.nim`) keeps the receiver synchronized without overrun.
+### 2.3 Binary Streaming Pacing & 256-Byte Boundary Clamping
+
+During `CMD01`/`CMD02`/`CMD03`, `dispatch_cmd` (`0x0801c698`) executes **inside `HAL_UART_RxCpltCallback` (UART IRQ context)** and calls `HAL_UART_Receive(huart, &b, 1, 0xFFFFFFFF)` (`0x08028484`), ignoring return codes and `USART_ISR_ORE` (overrun error). Every 256 bytes, the STM32 halts UART polling to execute `0x0801d7c8` (`FLASH_Program` for 32 × 64-bit doublewords ≈ 2.8 ms on STM32L4). Any write slice crossing a 256-byte boundary transmits byte `256+` while the CPU is stalled in internal flash programming, risking `USART_ISR_ORE` byte loss and leaving the ISR hung forever waiting for the missing byte (`[updateStuck]`).
+
+Accordingly, `streamAbf1` in [sequencers.nim](file:///Users/eek/Development/metrix-firmware-updater/src/metrix/sequencers.nim) **always clamps every write slice to the next 256-byte boundary** (`min(off + chunk, ((off div 256) + 1) * 256)`) and enforces a `>= 10 ms` pause at every 256-byte boundary, preventing straddling even when dynamic MTU halving selects non-divisors (`45`, `22`, `20`).
+
+### 2.4 Vendor Execution Order & Power-Cycle Requirement
+
+Both the vendor iOS app's static plan table (`0x0EE2F8..0x0EE408`) and `OSLOG` (`[0x0e0800]`, `[0x0e0940]`) enforce a strict update order (matched in [ui.nim](file:///Users/eek/Development/metrix-firmware-updater/src/metrix/ui.nim)):
+1. **`CMD01*`** (`STM32_Config_Chip`, `0x08078000`, 32 KB)
+2. **`CMD02*`** (`STM32_Config_Assay`, `0x08070000`, 32 KB)
+3. **`CMD03*`** (`STM32_Application`, `0x08040000`, 192 KB) — in `v2.0.0`, `CMD03*` itself calls `0x0801d234` to write Page 31 (`0x0800F800 = 1`) before reporting `"Boot info updated successfully!"` / `ACK01`.
+4. **`CMD04*`** — sends `ACK01` (on `huart6`) and invokes `__NVIC_SystemReset()` (`0x0801d22c` -> `0x0801c44c`). When upgrading from `v1.0.1`, `OSLOG` `[0x0e0800]` / `[0x0e0940]` confirm a **physical USB-C power cycle** is required to activate the staged `v2.0.0` image and cleanly synchronize the ESP32-S3 BLE bridge (whose `uTask` does not reset on an STM32 software reset).
+5. **ESP32 BLE OTA** (`ABF5`/`ABF6` → `esp32_ble_ota-v1.0.6.bin`).
 
 ---
 
@@ -112,6 +140,16 @@ On boot, the STM32 (`0x0801c4c8`) sends `{"s":1}*` followed by the `Reader - SN`
 - **`D1` (`0x4200daa8`):** `ABF6` write length cast to `uint8_t` (`len & 0xFF`). Writes `>= 256` bytes silently corrupt the ESP32 OTA image. Our updater uses `128` B (`EspOtaChunk`) and asserts `<= 255` B.
 - **`D2` (`0x3fc99c20`):** Advertising packet declares a 2-byte UUID (`0xABF0`) while Bluedroid reads 16 bytes, broadcasting a shifting 128-bit UUID in the primary adv packet (`uuids=[]` in CoreBluetooth for primary service). Scan-filter by name prefix `"Metrix Reader"`, not service UUID.
 - **`D7` (`0x4200d780`):** On `ABF5 = 0x03`, `esp_ota_end()` validation failures are logged only over UART and the ESP32 still calls `esp_restart()`, returning to the previous healthy OTA slot if rollback is enabled.
+- **Dropped `0x03` (`EspOtaEnd`) on `ABF5` (`OSLOG [0x0e0470]`):** Because `ABF5` uses `Write-Without-Response`, writing `0x03` immediately after streaming `ABF6` can drop the control byte. Following the vendor iOS app (`[0x0e0470]` + `3.0`s timer at `0x0f0b88`), [sequencers.nim](file:///Users/eek/Development/metrix-firmware-updater/src/metrix/sequencers.nim) waits 3 s for disconnect after `0x03` and re-sends `0x03` up to 3 attempts.
+
+### 3.4 Vendor iOS App (`app.ipa`) Mach-O & Legacy Stack (`Rev B 老栈`) Findings
+
+Although FairPlay (`LC_ENCRYPTION_INFO_64`) encrypts file offsets `0x004000..0x0E0000` of `MetrixReaderFirmwareUpdater`, offsets `0x0E0000..0x119670` (`235,120` B) are unencrypted:
+- **`__LINKEDIT` symbols (`934` total):** Imports only `CryptoKit.SHA256` (to check bundled `.bin` digests) and `CoreBluetooth` — **zero** wire encryption, signing, HMAC, or network calls.
+- **`__DATA.__data` (`0x0EE2F8..0x0EE408`, `0x0EEF88..0x0EEFD8`):** Static 4-image update table (`STM32_Config_Chip`, `STM32_Config_Assay`, `STM32_Application`, `esp32_ble_ota`) and 5-command table (`CMD01*`, `CMD02*`, `CMD03*`, `CMD04*`, `CMD17*`).
+- **`__TEXT.__oslogstring` (`0x0E0000..0x0E0CA3`):** Exposes a dedicated `"Rev B 老栈 / legacy stack (ESP v1.0.1)"` branch (`[0x0e02d0]..[0x0e0a70]`): sequence-numbered `ABF1` `Write-Without-Response` (`带序号传输`), `CMD17*` round-based `ESP v1.0.1` detection with `"uplink parity"`, `BLE01*` withholding, and disabling `ABF2` notifications for the session.
+- **`faq-content.md` (unencrypted in IPA bundle):** Confirms last-6-digit SN pairing (`[pairingCode]`), mid-update disconnection when unpaired or using stale bonds (`[keepsDisconnecting]`), and power-cycle recovery (`[updateStuck]`).
+- **Zero-risk capture procedure (no jailbreak needed):** With the real reader unplugged, run our ESP32-S3 emulator in `v1.0.1` mode (`CMD17*` -> `"Unknown OTA request"`) and let the official iOS app connect over BLE; the iOS app will log and transmit its exact plaintext `Rev B` BLE packets to the emulator serial console. All `ESP v1.0.1` BLE bridge quirks are also completely bypassed when updating STM32 images directly over **USB-C (`huart2`)**.
 
 ---
 
@@ -130,7 +168,7 @@ Because the STM32 separates **bootloader**, **staging slot**, **active slot**, a
 
 ### Scenario C: Interrupted Config Update (`CMD01` / `CMD02`)
 - **What happens:** Transfer stops mid-way, leaving `0x08070000` (`CMD02`) or `0x08078000` (`CMD01`) partially erased.
-- **Recovery (verified in `0x0801dfec` / `0x0801e418`):** Boot validation (`0x0801e418`) checks ADuCM355/sensor peripherals and QSPI metadata—it does **not** check `0x08070000` or `0x08078000`. The reader still boots to `_reader_status = 4`/`11`, initializes ESP32 BLE (`{"s":1}*`), and accepts fresh `CMD02*` / `CMD01*` uploads over either BLE or USB-C.
+- **Recovery (verified in `0x0801dfec` / `0x0801e418` / `0x0801e1c6`):** Boot validation (`0x0801e418`) checks ADuCM355/sensor peripherals and I2C EEPROM/QSPI metadata—it does **not** parse `0x08070000` or `0x08078000` unless a physical test cartridge is inserted (`0x0801e1c6`, where `stage_cnt == 0 || stage_cnt > 12` hits `__assert_func`). With the cartridge slot empty, the reader boots cleanly to `_reader_status = 4`/`11`, initializes ESP32 BLE (`{"s":1}*`), and accepts fresh `CMD01*` / `CMD02*` uploads over either BLE or USB-C.
 
 ### Scenario D: Failed or Unresponsive ESP32 BLE Update (`ABF5`/`ABF6`)
 - **What happens:** Bad `esp32_ble_ota` flash or corrupt BLE configuration prevents Bluetooth connection.
@@ -139,7 +177,7 @@ Because the STM32 separates **bootloader**, **staging slot**, **active slot**, a
 
 ### Scenario E: STM32 Status Stuck at `5` ("Reader booting failed!")
 - **What happens:** If hardware self-checks in `0x0801e418` (e.g., ADuCM355 not responding on `huart3`) fail during boot, the STM32 sets `_reader_status = 5`.
-- **Observed behavior (`0x0801c6de`..`0x802c700`):** While `_reader_status == 5`, `huart6` returns `ACK02` (busy) and `huart2` prints the `^^^^^^^^^^...` diagnostic status string for every `CMD`/`MOD` command, blocking OTA commands.
+- **Observed behavior (`0x0801c6de`..`0x0801c700`):** While `_reader_status == 5`, `huart6` returns `ACK02` (busy) and `huart2` prints the `^^^^^^^^^^...` diagnostic status string for every `CMD`/`MOD` command, blocking OTA commands.
 - **Recovery:** Power-cycle the reader completely (unplug USB and remove battery/power for 10s) so the ADuCM355 and sensors reset cleanly. If a hardware sensor fault keeps status at `5`, only factory SWD/DFU on PCB `801-00009_RevA` can bypass application boot.
 
 ### Scenario F: Last-Resort Physical PCB Recovery (Unresponsive Bootloader/App)

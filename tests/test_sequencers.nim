@@ -1,4 +1,4 @@
-import std/[unittest, asyncdispatch, times]
+import std/[unittest, asyncdispatch, times, strutils]
 import "../src/metrix/sequencers"
 import "../src/metrix/protocol"
 import "../src/metrix/spp"
@@ -48,6 +48,16 @@ suite "streamAbf1 (D-2 / M3)":
     for n in t.attempts:
       if n <= 50: ok += n
     check ok == 100
+  test "never crosses a 256-byte flash boundary when chunk size does not divide 256":
+    let t = ThrowTransport(attempts: @[], limit: 30)   # 180->90->45->22 (non-divisor of 256)
+    waitFor streamAbf1(t, Abf1, newSeq[byte](600), 180, 0, false)
+    var off = 0
+    for n in t.attempts:
+      if n <= 30:
+        check n > 0
+        check (off div 256) == ((off + n - 1) div 256)
+        off += n
+    check off == 600
 
 suite "Stm32 app sequencer":
   test "happy path flashes, reads back new version, re-locks":
@@ -86,6 +96,78 @@ suite "Stm32 app sequencer":
     expect SizeMismatch:
       discard waitFor runApp(ctxFor(dev, newSeq[byte](Stm32AppSize)))
 
+type PostRebootGateTransport = ref object of Transport
+  inner: FakeDevice
+  baud*: int
+  rebooted*: bool
+  debugGateOpen*: bool
+  cycleCount*: int
+  sawPostRebootMod03*: bool
+
+method connect(t: PostRebootGateTransport): Future[void] = t.inner.connect()
+method disconnect(t: PostRebootGateTransport): Future[void] = t.inner.disconnect()
+method startNotify(t: PostRebootGateTransport; uuid: cstring; cb: NotifyCb): Future[void] =
+  t.inner.startNotify(uuid, cb)
+method onDisconnect(t: PostRebootGateTransport; cb: DisconnectCb) =
+  t.inner.onDisconnect(cb)
+method supportsWriteResponse(t: PostRebootGateTransport; uuid: cstring): bool =
+  t.inner.supportsWriteResponse(uuid)
+
+method cycleBaud(t: PostRebootGateTransport): Future[void] =
+  inc t.cycleCount
+  t.baud = if t.baud == UsbBaudPrimary: UsbBaudFallback else: UsbBaudPrimary
+  result = newFuture[void]("postreboot.cycleBaud")
+  result.complete()
+
+method write(t: PostRebootGateTransport; uuid: cstring; data: seq[byte]; wr: bool): Future[void] =
+  if t.rebooted:
+    if t.baud != UsbBaudFallback:
+      # Host still polling at 460800 after v2.0.0 switched USART2 to 115200: bytes misframed/lost.
+      result = newFuture[void]("postreboot.dropBaud"); result.complete(); return
+    let s = asStr(data)
+    if s == CmdModeDebug & "*":
+      t.debugGateOpen = true
+      t.sawPostRebootMod03 = true
+      return t.inner.write(uuid, data, wr)
+    elif not t.debugGateOpen:
+      # v2.0.0 huart2 gate ([0x200005b4]==0 at 0x0801e116) drops non-MOD commands silently.
+      result = newFuture[void]("postreboot.dropGate"); result.complete(); return
+    return t.inner.write(uuid, data, wr)
+  if uuid == Abf1 and asStr(data) == CmdReboot & "*":
+    result = t.inner.write(uuid, data, wr)
+    t.rebooted = true
+    t.debugGateOpen = false
+    return
+  return t.inner.write(uuid, data, wr)
+
+suite "Post-reboot USB-C gate & baud switch":
+  test "runApp cycles baud on timeout and sends MOD03* before CMD17* after CMD04* reboot":
+    let dev = newFakeDevice(oldVersion = "v1.0.1", newVersion = "v2.0.0", v101Mode = true)
+    let t = PostRebootGateTransport(inner: dev, baud: UsbBaudPrimary, debugGateOpen: true)
+    var ctx = UpdateContext(
+      transport: t,
+      protocol: newStm32Protocol(t, initSppCodec()),
+      payloadBytes: newSeq[byte](Stm32AppSize),
+      chunkSize: Abf1ChunkDefault,
+      pace256Ms: 0,
+      confirm: okConfirm,
+      log: proc(s: string) = discard,
+      relock: true,
+      cfgCmd: CmdAssay,
+      cfgPrompt: MatchPromptAssay,
+      tPrompt: 500,
+      tSizeEcho: 500,
+      tSuccess: 500,
+      tVersionPoll: 1000,
+      tVersionStep: 30
+    )
+    let res = waitFor runApp(ctx)
+    check res.newVersion == "v2.0.0"
+    check res.relocked
+    check t.baud == UsbBaudFallback
+    check t.cycleCount == 1
+    check t.sawPostRebootMod03
+
 suite "Stm32 config sequencer":
   test "assay config (CMD02) flashes 32768 bytes and re-locks":
     let dev = newFakeDevice()
@@ -118,6 +200,20 @@ suite "Stm32 config sequencer":
       discard waitFor runConfig(ctx)
     check dev.writeCount == 0
 
+type DropFirstEndTransport = ref object of Transport
+  endWrites: int
+  discCb: DisconnectCb
+
+method write(t: DropFirstEndTransport; uuid: cstring; data: seq[byte]; wr: bool): Future[void] =
+  if uuid == Abf5 and data.len == 1 and data[0] == EspOtaEnd:
+    inc t.endWrites
+    if t.endWrites >= 2 and t.discCb != nil:
+      t.discCb()
+  result = newFuture[void]("drop.end.write"); result.complete()
+
+method onDisconnect(t: DropFirstEndTransport; cb: DisconnectCb) = t.discCb = cb
+method supportsWriteResponse(t: DropFirstEndTransport; uuid: cstring): bool = false
+
 suite "Esp32 OTA sequencer":
   test "0x00 first byte raises PayloadError pre-flight before any BLE write":
     let dev = newFakeDevice()
@@ -141,3 +237,21 @@ suite "Esp32 OTA sequencer":
     waitFor runEsp32Ota(ctxFor(dev, img))
     check dev.writeCount == 5  # 1 begin + 3 data chunks (128+128+44) + 1 end
     check (epochTime() - t0) < 2.0
+  test "retries ABF5 0x03 (EspOtaEnd) if first write drops without disconnect":
+    let t = DropFirstEndTransport()
+    var logs: seq[string] = @[]
+    var img = newSeq[byte](256)
+    img[0] = EspMagic
+    var ctx = UpdateContext(
+      transport: t, protocol: newStm32Protocol(t, initSppCodec()),
+      payloadBytes: img, chunkSize: Abf1ChunkDefault, pace256Ms: 0,
+      confirm: okConfirm, log: proc(s: string) = logs.add(s), relock: false,
+      tPrompt: 40, tSizeEcho: 500, tSuccess: 500, tVersionPoll: 500, tVersionStep: 20)
+    let t0 = epochTime()
+    waitFor runEsp32Ota(ctx)
+    check t.endWrites == 2
+    check (epochTime() - t0) < 2.0
+    var sawRetry = false
+    for l in logs:
+      if l.contains("attempt 2"): sawRetry = true
+    check sawRetry

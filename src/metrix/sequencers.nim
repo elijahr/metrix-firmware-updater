@@ -34,7 +34,8 @@ proc streamAbf1*(t: Transport; uuid: cstring; bytes: seq[byte];
   var chunk = chunkSize
   var off = 0
   while off < bytes.len:
-    let endp = min(off + chunk, bytes.len)
+    let nextBlockEnd = ((off div 256) + 1) * 256
+    let endp = min(min(off + chunk, nextBlockEnd), bytes.len)
     let slice = bytes[off ..< endp]
     var failed = false
     try:
@@ -57,17 +58,26 @@ proc streamAbf1*(t: Transport; uuid: cstring; bytes: seq[byte];
 proc pollVersion(ctx: UpdateContext; oldV: string): Future[string] {.async.} =
   let deadline = nowMs() + float(ctx.tVersionPoll)
   while nowMs() < deadline:
+    var needCycle = false
     try:
+      await ctx.protocol.enableDebugMode(min(400, ctx.tVersionStep))
       let v = await ctx.protocol.version(ctx.tVersionStep)
       let s = v{"mcu_firmware_version"}.getStr
       if s.len > 0 and s != oldV: return s
-    except CatchableError: discard
-    await sleepMs(ctx.tVersionStep)
+    except CatchableError:
+      needCycle = true
+    if needCycle:
+      await ctx.transport.cycleBaud()
+      await sleepMs(min(200, ctx.tVersionStep))
+    else:
+      await sleepMs(ctx.tVersionStep)
   ctx.log("WARN: version unchanged after poll window")
   return oldV
 
 proc stm32FlashPhase(ctx: UpdateContext; cmd, prompt: string; expectedSize: int;
                      confirmMsg: string): Future[void] {.async.} =
+  await ctx.protocol.flushRx()
+  await ctx.protocol.enableDebugMode(min(1000, ctx.tPrompt))
   await ctx.protocol.unlock(ctx.tPrompt)
   if not (await ctx.confirm(confirmMsg)):
     raise newException(UpdaterError, "aborted by operator")   # D-3
@@ -96,6 +106,8 @@ proc stm32FlashPhase(ctx: UpdateContext; cmd, prompt: string; expectedSize: int;
 proc runApp*(ctx: UpdateContext): Future[AppResult] {.async.} =
   discard validatePayload(pkStm32App, ctx.payloadBytes)      # §4.1, before any BLE/USB write
   await ctx.protocol.start()
+  await ctx.protocol.flushRx()
+  await ctx.protocol.enableDebugMode(min(1000, ctx.tPrompt))
   let before = await ctx.protocol.version(ctx.tPrompt)
   await stm32FlashPhase(ctx, CmdFirmware, MatchPromptFirmware, Stm32AppSize,
     "About to flash the STM32 application (staging slot 0x08040000). Proceed?")
@@ -128,9 +140,16 @@ proc runEsp32Ota*(ctx: UpdateContext): Future[void] {.async.} =
     off = endp
   var rebooted = false
   ctx.transport.onDisconnect(proc() = rebooted = true)
-  await ctx.transport.write(Abf5, @[EspOtaEnd], false)
-  let deadline = nowMs() + float(8000)
-  while not rebooted and nowMs() < deadline: await sleepMs(50)
+  let retryWindowMs = max(150, min(3000, ctx.tPrompt * 6))
+  for attempt in 1 .. 3:
+    if attempt > 1:
+      ctx.log("WARN: ESP32 still connected after 0x03 (ABF5); resending 0x03 (attempt " & $attempt & ")...")
+    await ctx.transport.write(Abf5, @[EspOtaEnd], false)
+    let deadline = nowMs() + float(retryWindowMs)
+    while not rebooted and nowMs() < deadline:
+      await sleepMs(25)
+    if rebooted:
+      break
   if not rebooted:
     ctx.log("WARN: ESP32 disconnect not observed after ABF5 end")
   # Success == NEW version after reconnect (§3.3 step 5); done by ui/webble (T11/T12).

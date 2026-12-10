@@ -292,27 +292,31 @@ proc handleFlash(app: UiApp) {.async.} =
       tVersionStep: DefaultVersionStepMs
     )
 
-    if appPayload.present:
-      appendLog("[APP] Starting STM32 application update (CMD03 -> staging 0x08040000)...")
-      ctx.payloadBytes = appPayload.bytes
-      let res = await runApp(ctx)
-      appendLog("[APP] Complete. Version=" & res.newVersion & " relocked=" & $res.relocked)
+    if chip.present:
+      appendLog("[CHIP] Starting STM32 chip config update (CMD01 -> 0x08078000)...")
+      ctx.payloadBytes = chip.bytes
+      ctx.cfgCmd = CmdChip
+      ctx.cfgPrompt = MatchPromptChip
+      ctx.relock = relock and not assay.present and not appPayload.present
+      let res = await runConfig(ctx)
+      appendLog("[CHIP] Complete. relocked=" & $res.relocked)
 
     if assay.present:
       appendLog("[ASSAY] Starting STM32 assay config update (CMD02 -> 0x08070000)...")
       ctx.payloadBytes = assay.bytes
       ctx.cfgCmd = CmdAssay
       ctx.cfgPrompt = MatchPromptAssay
+      ctx.relock = relock and not appPayload.present
       let res = await runConfig(ctx)
       appendLog("[ASSAY] Complete. relocked=" & $res.relocked)
 
-    if chip.present:
-      appendLog("[CHIP] Starting STM32 chip config update (CMD01 -> 0x08078000)...")
-      ctx.payloadBytes = chip.bytes
-      ctx.cfgCmd = CmdChip
-      ctx.cfgPrompt = MatchPromptChip
-      let res = await runConfig(ctx)
-      appendLog("[CHIP] Complete. relocked=" & $res.relocked)
+    if appPayload.present:
+      appendLog("[APP] Starting STM32 application update (CMD03 -> staging 0x08040000)...")
+      ctx.payloadBytes = appPayload.bytes
+      ctx.relock = relock
+      let res = await runApp(ctx)
+      appendLog("[APP] Complete. Version=" & res.newVersion & " relocked=" & $res.relocked)
+      appendLog("[APP] Note: If the reader was on v1.0.1 or the version did not change automatically after CMD04*, unplug USB-C power, wait 2 seconds, plug it back in, and click Re-Probe Version.")
 
     if esp.present:
       appendLog("[ESP32] Starting ESP32 self-OTA LAST (ABF5/ABF6)...")

@@ -243,6 +243,18 @@ proc doStartNotify(t: WebSerialTransport; uuid: cstring; cb: NotifyCb): Future[v
   if uuid == Abf2:
     t.notifyCb = cb
 
+proc doCycleBaud(t: WebSerialTransport): Future[void] {.async.} =
+  if t.port.isNil: return
+  let nextBaud = if t.baudRate == UsbBaudPrimary: UsbBaudFallback else: UsbBaudPrimary
+  try:
+    t.connected = false
+    await jsClosePort(t.port, t.state)
+    await sleepMs(40)
+    await t.openAtBaud(nextBaud)
+    t.connected = true
+  except:
+    t.connected = false
+
 method requestDevice*(t: WebSerialTransport): Future[void] = t.doRequestDevice()
 method connect*(t: WebSerialTransport): Future[void] = t.doConnect()
 method disconnect*(t: WebSerialTransport): Future[void] = t.doDisconnect()
@@ -253,3 +265,4 @@ method startNotify*(t: WebSerialTransport; uuid: cstring; cb: NotifyCb): Future[
 method onDisconnect*(t: WebSerialTransport; cb: DisconnectCb) =
   t.discCb = cb
 method supportsWriteResponse*(t: WebSerialTransport; uuid: cstring): bool = false
+method cycleBaud*(t: WebSerialTransport): Future[void] = t.doCycleBaud()

@@ -151,9 +151,9 @@ void proto_sm_init(void) {
         ESP_ERROR_CHECK(esp_timer_create(&args, &s_stream_timer));
     }
     memset(&s_sm, 0, sizeof(s_sm));
-    s_sm.locked = true;
+    s_sm.locked = false;
     s_sm.state = SM_IDLE;
-    ESP_LOGI(TAG, "Protocol SM initialized (locked=1, state=IDLE, SN=%s)", METRIX_READER_SN);
+    ESP_LOGI(TAG, "Protocol SM initialized (locked=0, state=IDLE, SN=%s)", METRIX_READER_SN);
 }
 
 static void begin_stream(const stream_spec_t *spec) {
