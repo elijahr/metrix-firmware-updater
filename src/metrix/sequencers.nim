@@ -93,3 +93,24 @@ proc runConfig*(ctx: UpdateContext): Future[AppResult] {.async.} =
     "About to flash a STM32 config. Proceed?")
   if ctx.relock: await ctx.protocol.lock()
   result = AppResult(newVersion: "", relocked: ctx.relock)
+
+proc runEsp32Ota*(ctx: UpdateContext): Future[void] {.async.} =
+  discard validatePayload(pkEsp32App, ctx.payloadBytes)        # first byte 0xE9, §4.1
+  if not (await ctx.confirm("About to flash the ESP32 bridge; the link will drop. Proceed?")):
+    raise newException(UpdaterError, "aborted by operator")
+  await ctx.transport.write(Abf5, @[EspOtaBegin], false)
+  var off = 0
+  while off < ctx.payloadBytes.len:
+    let endp = min(off + EspOtaChunk, ctx.payloadBytes.len)
+    let slice = ctx.payloadBytes[off ..< endp]
+    if slice.len > EspOtaHardMax: raise newException(UpdaterError, "ABF6 chunk > 255 (D1)")
+    await ctx.transport.write(Abf6, slice, false)
+    off = endp
+  var rebooted = false
+  ctx.transport.onDisconnect(proc() = rebooted = true)
+  await ctx.transport.write(Abf5, @[EspOtaEnd], false)
+  let deadline = nowMs() + float(8000)
+  while not rebooted and nowMs() < deadline: await sleepMs(50)
+  if not rebooted:
+    ctx.log("WARN: ESP32 disconnect not observed after ABF5 end")
+  # Success == NEW version after reconnect (§3.3 step 5); done by ui/webble (T11/T12).

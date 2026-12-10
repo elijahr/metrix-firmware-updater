@@ -1,4 +1,4 @@
-import std/[unittest, asyncdispatch]
+import std/[unittest, asyncdispatch, times]
 import "../src/metrix/sequencers"
 import "../src/metrix/protocol"
 import "../src/metrix/spp"
@@ -89,3 +89,27 @@ suite "Stm32 config sequencer":
     expect PayloadError:
       discard waitFor runConfig(ctx)
     check dev.writeCount == 0
+
+suite "Esp32 OTA sequencer":
+  test "0x00 first byte raises PayloadError pre-flight before any BLE write":
+    let dev = newFakeDevice()
+    var bad = newSeq[byte](1024)
+    bad[0] = 0x00'u8
+    expect PayloadError:
+      waitFor runEsp32Ota(ctxFor(dev, bad))
+    check dev.writeCount == 0
+  test "confirm=false raises UpdaterError before streaming or ending":
+    let dev = newFakeDevice()
+    var img = newSeq[byte](512)
+    img[0] = EspMagic
+    expect UpdaterError:
+      waitFor runEsp32Ota(ctxFor(dev, img, confirm = noConfirm))
+    check dev.writeCount == 0
+  test "valid 0xE9 image streams in <=255 B chunks and observes disconnect on end":
+    let dev = newFakeDevice()
+    var img = newSeq[byte](300)
+    img[0] = EspMagic
+    let t0 = epochTime()
+    waitFor runEsp32Ota(ctxFor(dev, img))
+    check dev.writeCount == 5  # 1 begin + 3 data chunks (128+128+44) + 1 end
+    check (epochTime() - t0) < 2.0
