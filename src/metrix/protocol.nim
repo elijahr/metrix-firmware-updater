@@ -53,22 +53,22 @@ proc expectReply*(p: Stm32Protocol; substrings: seq[string]; timeoutMs: int): Fu
       classifyError(s)                       # raises on a known error reply
       for sub in substrings:
         if s.contains(sub):
-          result = p.buf[i]
+          let matched = p.buf[i]
           p.buf.delete(i)
-          return
+          return matched
       inc i
     await sleepMs(5)
   raise newException(TimeoutError, "timeout waiting for " & $substrings)
 
 proc expectPrompt*(p: Stm32Protocol; substrings: seq[string]; timeoutMs: int): Future[seq[byte]] {.async.} =
-  result = await p.expectReply(substrings, timeoutMs)
+  return await p.expectReply(substrings, timeoutMs)
 
 proc version*(p: Stm32Protocol; timeoutMs = 15000): Future[JsonNode] {.async.} =
   await p.sendCommand(CmdAppVersion)         # CMD17
   let msg = await p.expectReply(@["mcu_firmware_version"], timeoutMs)
   var s = asStr(msg)
   s.removeSuffix("*")
-  result = parseJson(s)
+  return parseJson(s)
 
 proc unlock*(p: Stm32Protocol; timeoutMs = 15000): Future[void] {.async.} =
   await p.sendCommand(CmdUnlock)             # CMD98 — acknowledge-or-abort (§3.1 step 2)
@@ -89,4 +89,4 @@ proc readReceivedSize*(p: Stm32Protocol; timeoutMs = 10000): Future[int] {.async
   var digits = ""
   while j < s.len and s[j] in {'0'..'9'}: digits.add s[j]; inc j
   if digits.len == 0: raise newException(UnexpectedReply, "no digits in size echo: " & s)
-  result = parseInt(digits)
+  return parseInt(digits)

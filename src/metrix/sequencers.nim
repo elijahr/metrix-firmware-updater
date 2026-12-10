@@ -84,7 +84,7 @@ proc runApp*(ctx: UpdateContext): Future[AppResult] {.async.} =
   discard await ctx.protocol.expectReply(@[MatchBootInfo], ctx.tSuccess)
   let newV = await pollVersion(ctx, before{"mcu_firmware_version"}.getStr)  # §3.1 step 9
   if ctx.relock: await ctx.protocol.lock()                    # D-7
-  result = AppResult(newVersion: newV, relocked: ctx.relock)
+  return AppResult(newVersion: newV, relocked: ctx.relock)
 
 proc runConfig*(ctx: UpdateContext): Future[AppResult] {.async.} =
   discard validatePayload(pkStm32Config, ctx.payloadBytes)
@@ -92,7 +92,7 @@ proc runConfig*(ctx: UpdateContext): Future[AppResult] {.async.} =
   await stm32FlashPhase(ctx, ctx.cfgCmd, ctx.cfgPrompt, Stm32ConfigSize,
     "About to flash a STM32 config. Proceed?")
   if ctx.relock: await ctx.protocol.lock()
-  result = AppResult(newVersion: "", relocked: ctx.relock)
+  return AppResult(newVersion: "", relocked: ctx.relock)
 
 proc runEsp32Ota*(ctx: UpdateContext): Future[void] {.async.} =
   discard validatePayload(pkEsp32App, ctx.payloadBytes)        # first byte 0xE9, §4.1

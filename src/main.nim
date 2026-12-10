@@ -1,4 +1,7 @@
+import std/dom
 import "metrix/transport_webble"
+import "metrix/ui"
 
 when isMainModule:
-  discard newWebBleTransport()   # smoke: the jsffi layer type-checks and codegens
+  window.addEventListener("DOMContentLoaded".cstring, proc(ev: Event) =
+    startUi(newWebBleTransport()))
