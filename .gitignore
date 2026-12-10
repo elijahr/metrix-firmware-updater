@@ -1,0 +1,17 @@
+# Vendor firmware — NEVER commit (design §1.5, §5.1)
+app.ipa
+*.ipa
+metrix.ipa
+metrix-ipa/
+payloads/
+*.bin
+# Nim build output
+nimcache/
+public/app.js
+# ESP-IDF build output
+emulator/firmware/build/
+emulator/firmware/sdkconfig
+emulator/firmware/sdkconfig.old
+emulator/firmware/managed_components/
+# macOS metadata
+.DS_Store
