@@ -1,0 +1,89 @@
+name: pages
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build-app:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jiro4989/setup-nim-action@v2
+        with:
+          nim-version: '2.2.12'
+      - run: nim js -d:release --hints:off -o:public/app.js src/main.nim
+      - run: test -f public/app.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-app
+          path: |
+            public/index.html
+            public/app.js
+
+  build-emulator:
+    runs-on: ubuntu-latest
+    container:
+      image: espressif/idf:release-v5.3
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cd emulator/firmware
+          idf.py set-target esp32s3
+          idf.py build
+          test -f build/metrix_emulator.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: emulator-fw
+          path: |
+            emulator/firmware/build/bootloader/bootloader.bin
+            emulator/firmware/build/partition_table/partition-table.bin
+            emulator/firmware/build/metrix_emulator.bin
+
+  deploy:
+    needs: [build-app, build-emulator]
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-app
+          path: _site
+      - uses: actions/download-artifact@v4
+        with:
+          name: emulator-fw
+          path: _site/emulator/flash
+      - run: |
+          cp .nojekyll _site/.nojekyll
+          mkdir -p _site/emulator/flash
+          cp emulator/index.html emulator/esptool-flasher.js _site/emulator/
+          if find _site/emulator/flash -mindepth 2 -name '*.bin' | grep -q .; then
+            find _site/emulator/flash -mindepth 2 -name '*.bin' -exec mv {} _site/emulator/flash/ \;
+          fi
+          # Fail if any vendor firmware or IPA accidentally enters the site artifact
+          if find _site -iname '*.ipa' -o -iname 'STM32_*.bin' -o -iname 'esp32_ble_ota*.bin' | grep -q .; then
+            echo "ERROR: vendor firmware found in Pages artifact!" >&2
+            exit 1
+          fi
+          test -f _site/index.html
+          test -f _site/app.js
+          test -f _site/emulator/index.html
+          test -f _site/emulator/flash/metrix_emulator.bin
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
