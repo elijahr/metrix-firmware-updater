@@ -208,13 +208,49 @@ static int gatt_gap_event(struct ble_gap_event *event, void *arg) {
     case BLE_GAP_EVENT_CONNECT:
         if (event->connect.status == 0) {
             s_conn_handle = event->connect.conn_handle;
-            ESP_LOGI(TAG, "Connected handle=%u mtu=%u",
+            ESP_LOGI(TAG, "Connected handle=%u mtu=%u; initiating security",
                      s_conn_handle, gatt_current_mtu());
+            int sec_rc = ble_gap_security_initiate(s_conn_handle);
+            if (sec_rc != 0) {
+                ESP_LOGW(TAG, "ble_gap_security_initiate rc=%d", sec_rc);
+            }
         } else {
             s_conn_handle = BLE_HS_CONN_HANDLE_NONE;
             gatt_advertise();
         }
         return 0;
+
+    case BLE_GAP_EVENT_ENC_CHANGE: {
+        struct ble_gap_conn_desc desc;
+        if (ble_gap_conn_find(event->enc_change.conn_handle, &desc) == 0) {
+            ESP_LOGI(TAG, "ENC_CHANGE status=%d encrypted=%d authenticated=%d bonded=%d",
+                     event->enc_change.status, desc.sec_state.encrypted,
+                     desc.sec_state.authenticated, desc.sec_state.bonded);
+        }
+        return 0;
+    }
+
+    case BLE_GAP_EVENT_REPEAT_PAIRING: {
+        struct ble_gap_conn_desc desc;
+        int rc = ble_gap_conn_find(event->repeat_pairing.conn_handle, &desc);
+        if (rc == 0) {
+            ble_store_util_delete_peer(&desc.peer_id_addr);
+        }
+        return BLE_GAP_REPEAT_PAIRING_RETRY;
+    }
+
+    case BLE_GAP_EVENT_PASSKEY_ACTION: {
+        struct ble_sm_io pkey;
+        memset(&pkey, 0, sizeof(pkey));
+        if (event->passkey.params.action == BLE_SM_IOACT_DISP) {
+            pkey.action = BLE_SM_IOACT_DISP;
+            pkey.passkey = METRIX_STATIC_PASSKEY;
+            ESP_LOGI(TAG, "PASSKEY_ACTION DISP static passkey=%" PRIu32, pkey.passkey);
+            int rc = ble_sm_inject_io(event->passkey.conn_handle, &pkey);
+            ESP_LOGI(TAG, "ble_sm_inject_io rc=%d", rc);
+        }
+        return 0;
+    }
 
     case BLE_GAP_EVENT_DISCONNECT:
         ESP_LOGI(TAG, "Disconnected reason=%d", event->disconnect.reason);
@@ -275,6 +311,15 @@ void gatt_svc_start(void) {
     ble_hs_cfg.reset_cb = gatt_on_reset;
     ble_hs_cfg.sync_cb = gatt_on_sync;
     ble_hs_cfg.store_status_cb = ble_store_util_status_rr;
+
+    /* AUTHEN SC+MITM+BOND (0x0D), IOCAP DisplayOnly (0x00), static passkey */
+    ble_hs_cfg.sm_bonding = 1;
+    ble_hs_cfg.sm_mitm = 1;
+    ble_hs_cfg.sm_sc = 1;
+    ble_hs_cfg.sm_io_cap = BLE_HS_IO_DISPLAY_ONLY;
+    ble_hs_cfg.sm_our_key_dist |= BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
+    ble_hs_cfg.sm_their_key_dist |= BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
+
     ble_store_config_init();
     nimble_port_freertos_init(gatt_host_task);
 }
