@@ -1,0 +1,82 @@
+## Per-target update sequencers (design §3). Each raises an UpdaterError subtype
+## on any failure; the UI halts on the raise.
+import std/json
+import "./asyncshim"
+import "./transport"
+import "./protocol"
+import "./payloads"
+import "./errors"
+import "./constants"
+
+type
+  ConfirmCb* = proc(msg: string): Future[bool] {.closure.}
+  UpdateContext* = object
+    transport*: Transport
+    protocol*: Stm32Protocol
+    payloadBytes*: seq[byte]
+    chunkSize*: int
+    pace256Ms*: int
+    confirm*: ConfirmCb
+    log*: proc(line: string) {.closure.}
+    relock*: bool
+    cfgCmd*: string            ## set by the caller for runConfig (CmdAssay / CmdChip)
+    cfgPrompt*: string         ## MatchPromptAssay / MatchPromptChip
+    tPrompt*, tSizeEcho*, tSuccess*, tVersionPoll*, tVersionStep*: int
+  AppResult* = object
+    newVersion*: string
+    relocked*: bool
+
+proc streamAbf1*(t: Transport; uuid: cstring; bytes: seq[byte];
+                 chunkSize, pace256Ms: int; supportsResp: bool): Future[void] {.async.} =
+  ## Conservative chunking, retry-smaller on a small-MTU throw (§2.3), paced to
+  ## UART wire speed (M3). No per-chunk framing. Exported for the D-2 unit test.
+  var chunk = chunkSize
+  var off = 0
+  while off < bytes.len:
+    let endp = min(off + chunk, bytes.len)
+    let slice = bytes[off ..< endp]
+    var failed = false
+    try:
+      await t.write(uuid, slice, supportsResp)
+    except CatchableError:
+      failed = true
+    if failed:
+      if chunk > ChunkFloor:
+        chunk = max(ChunkFloor, chunk div 2)
+      else:
+        raise newException(TransportError, "write failed at offset " & $off)
+    else:
+      off = endp
+      let p = (slice.len * pace256Ms) div 256
+      if p > 0: await sleepMs(p)
+
+proc pollVersion(ctx: UpdateContext; oldV: string): Future[string] {.async.} =
+  let deadline = nowMs() + float(ctx.tVersionPoll)
+  while nowMs() < deadline:
+    try:
+      let v = await ctx.protocol.version(ctx.tVersionStep)
+      let s = v{"mcu_firmware_version"}.getStr
+      if s.len > 0 and s != oldV: return s
+    except CatchableError: discard
+    await sleepMs(ctx.tVersionStep)
+  ctx.log("WARN: version unchanged after poll window")
+  return oldV
+
+proc runApp*(ctx: UpdateContext): Future[AppResult] {.async.} =
+  discard validatePayload(pkStm32App, ctx.payloadBytes)      # §4.1, before any BLE
+  await ctx.protocol.start()
+  let before = await ctx.protocol.version(ctx.tPrompt)
+  await ctx.protocol.unlock(ctx.tPrompt)
+  if not (await ctx.confirm("About to flash the STM32 application (irreversible). Proceed?")):
+    raise newException(UpdaterError, "aborted by operator")   # D-3
+  await ctx.protocol.sendCommand(CmdFirmware)
+  discard await ctx.protocol.expectPrompt(@[MatchPromptFirmware], ctx.tPrompt)
+  await streamAbf1(ctx.transport, Abf1, ctx.payloadBytes, ctx.chunkSize,
+                   ctx.pace256Ms, ctx.transport.supportsWriteResponse(Abf1))
+  let got = await ctx.protocol.readReceivedSize(ctx.tSizeEcho)
+  if got != Stm32AppSize: raise newException(SizeMismatch, "device counted " & $got)
+  discard await ctx.protocol.expectReply(@[MatchSuccess], ctx.tSuccess)
+  discard await ctx.protocol.expectReply(@[MatchBootInfo], ctx.tSuccess)
+  let newV = await pollVersion(ctx, before{"mcu_firmware_version"}.getStr)  # §3.1 step 9
+  if ctx.relock: await ctx.protocol.lock()                    # D-7
+  result = AppResult(newVersion: newV, relocked: ctx.relock)

@@ -1,0 +1,69 @@
+import std/[unittest, asyncdispatch]
+import "../src/metrix/sequencers"
+import "../src/metrix/protocol"
+import "../src/metrix/spp"
+import "../src/metrix/transport"
+import "../src/metrix/fake_device"
+import "../src/metrix/errors"
+import "../src/metrix/constants"
+
+proc okConfirm(msg: string): Future[bool] =
+  result = newFuture[bool]("c"); result.complete(true)
+proc noConfirm(msg: string): Future[bool] =
+  result = newFuture[bool]("c"); result.complete(false)
+
+proc ctxFor(dev: FakeDevice; payload: seq[byte];
+            confirm: ConfirmCb = okConfirm; relock = true): UpdateContext =
+  UpdateContext(transport: dev, protocol: newStm32Protocol(dev, initSppCodec()),
+    payloadBytes: payload, chunkSize: Abf1ChunkDefault, pace256Ms: 0,
+    confirm: confirm, log: proc(s: string) = discard, relock: relock,
+    cfgCmd: CmdAssay, cfgPrompt: MatchPromptAssay,
+    tPrompt: 500, tSizeEcho: 500, tSuccess: 500, tVersionPoll: 500, tVersionStep: 20)
+
+# --- streamAbf1 (D-2 / M3) ---
+type ThrowTransport = ref object of Transport
+  attempts: seq[int]
+  limit: int
+method write(t: ThrowTransport; uuid: cstring; data: seq[byte]; wr: bool): Future[void] =
+  t.attempts.add(data.len)
+  result = newFuture[void]("t.write")
+  if data.len > t.limit: result.fail(newException(ValueError, "ATT MTU too small"))
+  else: result.complete()
+
+suite "streamAbf1 (D-2 / M3)":
+  test "halves 180->90->45->22->20 then raises TransportError at the floor":
+    let t = ThrowTransport(attempts: @[], limit: 15)   # even 20 B floor is too big
+    expect TransportError:
+      waitFor streamAbf1(t, Abf1, newSeq[byte](1024), Abf1ChunkDefault, 0, false)
+    check t.attempts == @[180, 90, 45, 22, 20]
+  test "halves to a working chunk and streams every byte (pacing on)":
+    let t = ThrowTransport(attempts: @[], limit: 50)   # 180/90 throw, 45 works
+    waitFor streamAbf1(t, Abf1, newSeq[byte](100), Abf1ChunkDefault, 1, false)
+    var ok = 0
+    for n in t.attempts:
+      if n <= 50: ok += n
+    check ok == 100
+
+suite "Stm32 app sequencer":
+  test "happy path flashes, reads back new version, re-locks":
+    let dev = newFakeDevice(oldVersion = "2.1.0", newVersion = "2.2.0")
+    let res = waitFor runApp(ctxFor(dev, newSeq[byte](Stm32AppSize)))
+    check res.newVersion == "2.2.0"
+    check res.relocked
+  test "wrong-size payload aborts BEFORE any BLE write (pre-flight)":
+    let dev = newFakeDevice()
+    expect PayloadError:
+      discard waitFor runApp(ctxFor(dev, newSeq[byte](Stm32AppSize - 1)))
+    check dev.writeCount == 0
+  test "confirm=false stops before streaming":
+    let dev = newFakeDevice()
+    expect UpdaterError:
+      discard waitFor runApp(ctxFor(dev, newSeq[byte](Stm32AppSize), confirm = noConfirm))
+  test "mid-stream flash error aborts, never applies":
+    let dev = newFakeDevice(injectFlashError = true)
+    expect FlashError:
+      discard waitFor runApp(ctxFor(dev, newSeq[byte](Stm32AppSize)))
+  test "short device byte-count -> SizeMismatch, no apply":
+    let dev = newFakeDevice(echoCountOverride = 196352)
+    expect SizeMismatch:
+      discard waitFor runApp(ctxFor(dev, newSeq[byte](Stm32AppSize)))
