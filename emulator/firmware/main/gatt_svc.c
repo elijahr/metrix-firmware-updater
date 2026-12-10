@@ -1,11 +1,14 @@
 #include "gatt_svc.h"
 #include "proto_const.h"
+#include "spp_frag.h"
 
 #include <assert.h>
 #include <inttypes.h>
 #include <string.h>
 
 #include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "host/ble_att.h"
 #include "host/ble_hs.h"
 #include "host/ble_hs_mbuf.h"
@@ -146,16 +149,31 @@ uint16_t gatt_current_mtu(void) {
     return mtu < 23 ? 23 : mtu;
 }
 
+static void emit_abf2_pkt(const uint8_t *pkt, size_t len, void *ctx) {
+    (void)ctx;
+    struct os_mbuf *om = ble_hs_mbuf_from_flat(pkt, (uint16_t)len);
+    if (!om) {
+        ESP_LOGE(TAG, "Failed to allocate mbuf for ABF2 notify (%u B)", (unsigned)len);
+        return;
+    }
+    int rc = ble_gatts_notify_custom(s_conn_handle, s_abf2_val_handle, om);
+    if (rc != 0) {
+        ESP_LOGW(TAG, "ble_gatts_notify_custom rc=%d", rc);
+    }
+    vTaskDelay(pdMS_TO_TICKS(2));
+}
+
 int gatt_notify_abf2(const uint8_t *data, size_t len) {
     if (s_conn_handle == BLE_HS_CONN_HANDLE_NONE) {
         ESP_LOGW(TAG, "Cannot notify ABF2 while disconnected");
         return -1;
     }
-    struct os_mbuf *om = ble_hs_mbuf_from_flat(data, (uint16_t)len);
-    if (!om) {
-        return -1;
+    if (len == 0) {
+        return 0;
     }
-    return ble_gatts_notify_custom(s_conn_handle, s_abf2_val_handle, om);
+    uint16_t mtu = gatt_current_mtu();
+    int n = spp_fragment_encode(data, len, mtu, emit_abf2_pkt, NULL);
+    return n < 0 ? -1 : 0;
 }
 
 int gatt_notify_abf2_str(const char *msg) {
