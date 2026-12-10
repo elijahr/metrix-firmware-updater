@@ -17,6 +17,8 @@ static const uint64_t STREAM_INACTIVITY_US = 4000000ULL; /* 4 s -> incomplete */
 typedef enum {
     SM_IDLE = 0,
     SM_STREAM_FW = 1,
+    SM_STREAM_ASSAY = 2,
+    SM_STREAM_CHIP = 3,
 } sm_state_t;
 
 typedef struct {
@@ -41,6 +43,28 @@ static const stream_spec_t SPEC_FW = {
     .emit_boot_info = true,
 };
 
+static const stream_spec_t SPEC_ASSAY = {
+    .state = SM_STREAM_ASSAY,
+    .kind_label = "config",
+    .prompt = MSG_PROMPT_ASSAY "*",
+    .oversize_msg = MSG_CFG_OVERSIZE "*",
+    .incomplete_msg = MSG_CFG_INCOMPLETE "*",
+    .success_msg = MSG_CFG_SUCCESS "*",
+    .target_size = STM32_CONFIG_SIZE,
+    .emit_boot_info = false,
+};
+
+static const stream_spec_t SPEC_CHIP = {
+    .state = SM_STREAM_CHIP,
+    .kind_label = "config",
+    .prompt = MSG_PROMPT_CHIP "*",
+    .oversize_msg = MSG_CFG_OVERSIZE "*",
+    .incomplete_msg = MSG_CFG_INCOMPLETE "*",
+    .success_msg = MSG_CFG_SUCCESS "*",
+    .target_size = STM32_CONFIG_SIZE,
+    .emit_boot_info = false,
+};
+
 static struct {
     bool locked;
     bool applied;
@@ -59,6 +83,8 @@ static const char *state_name(sm_state_t st) {
     switch (st) {
     case SM_IDLE: return "IDLE";
     case SM_STREAM_FW: return "STREAM_FW";
+    case SM_STREAM_ASSAY: return "STREAM_ASSAY";
+    case SM_STREAM_CHIP: return "STREAM_CHIP";
     default: return "UNKNOWN";
     }
 }
@@ -179,6 +205,10 @@ static void dispatch_cmd(const char *cmd) {
         gatt_notify_abf2_str(json);
     } else if (strcmp(cmd, CMD_FIRMWARE) == 0) {
         begin_stream(&SPEC_FW);
+    } else if (strcmp(cmd, CMD_ASSAY) == 0) {
+        begin_stream(&SPEC_ASSAY);
+    } else if (strcmp(cmd, CMD_CHIP) == 0) {
+        begin_stream(&SPEC_CHIP);
     } else {
         gatt_notify_abf2_str(MSG_UNKNOWN_CMD "*");
     }
@@ -216,7 +246,9 @@ static void handle_stream_bytes(size_t len) {
             stop_stream_timer();
             done_spec = s_sm.spec;
             complete = true;
-            s_sm.applied = true;
+            if (s_sm.spec->emit_boot_info) {
+                s_sm.applied = true;
+            }
             set_state_locked(SM_IDLE);
             s_sm.spec = NULL;
             s_sm.byte_count = 0;
