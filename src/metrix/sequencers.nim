@@ -62,21 +62,34 @@ proc pollVersion(ctx: UpdateContext; oldV: string): Future[string] {.async.} =
   ctx.log("WARN: version unchanged after poll window")
   return oldV
 
+proc stm32FlashPhase(ctx: UpdateContext; cmd, prompt: string; expectedSize: int;
+                     confirmMsg: string): Future[void] {.async.} =
+  await ctx.protocol.unlock(ctx.tPrompt)
+  if not (await ctx.confirm(confirmMsg)):
+    raise newException(UpdaterError, "aborted by operator")   # D-3
+  await ctx.protocol.sendCommand(cmd)
+  discard await ctx.protocol.expectPrompt(@[prompt], ctx.tPrompt)
+  await streamAbf1(ctx.transport, Abf1, ctx.payloadBytes, ctx.chunkSize,
+                   ctx.pace256Ms, ctx.transport.supportsWriteResponse(Abf1))
+  let got = await ctx.protocol.readReceivedSize(ctx.tSizeEcho)
+  if got != expectedSize: raise newException(SizeMismatch, "device counted " & $got)
+  discard await ctx.protocol.expectReply(@[MatchSuccess], ctx.tSuccess)
+
 proc runApp*(ctx: UpdateContext): Future[AppResult] {.async.} =
   discard validatePayload(pkStm32App, ctx.payloadBytes)      # §4.1, before any BLE
   await ctx.protocol.start()
   let before = await ctx.protocol.version(ctx.tPrompt)
-  await ctx.protocol.unlock(ctx.tPrompt)
-  if not (await ctx.confirm("About to flash the STM32 application (irreversible). Proceed?")):
-    raise newException(UpdaterError, "aborted by operator")   # D-3
-  await ctx.protocol.sendCommand(CmdFirmware)
-  discard await ctx.protocol.expectPrompt(@[MatchPromptFirmware], ctx.tPrompt)
-  await streamAbf1(ctx.transport, Abf1, ctx.payloadBytes, ctx.chunkSize,
-                   ctx.pace256Ms, ctx.transport.supportsWriteResponse(Abf1))
-  let got = await ctx.protocol.readReceivedSize(ctx.tSizeEcho)
-  if got != Stm32AppSize: raise newException(SizeMismatch, "device counted " & $got)
-  discard await ctx.protocol.expectReply(@[MatchSuccess], ctx.tSuccess)
+  await stm32FlashPhase(ctx, CmdFirmware, MatchPromptFirmware, Stm32AppSize,
+    "About to flash the STM32 application (irreversible). Proceed?")
   discard await ctx.protocol.expectReply(@[MatchBootInfo], ctx.tSuccess)
   let newV = await pollVersion(ctx, before{"mcu_firmware_version"}.getStr)  # §3.1 step 9
   if ctx.relock: await ctx.protocol.lock()                    # D-7
   result = AppResult(newVersion: newV, relocked: ctx.relock)
+
+proc runConfig*(ctx: UpdateContext): Future[AppResult] {.async.} =
+  discard validatePayload(pkStm32Config, ctx.payloadBytes)
+  await ctx.protocol.start()
+  await stm32FlashPhase(ctx, ctx.cfgCmd, ctx.cfgPrompt, Stm32ConfigSize,
+    "About to flash a STM32 config. Proceed?")
+  if ctx.relock: await ctx.protocol.lock()
+  result = AppResult(newVersion: "", relocked: ctx.relock)

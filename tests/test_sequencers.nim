@@ -67,3 +67,25 @@ suite "Stm32 app sequencer":
     let dev = newFakeDevice(echoCountOverride = 196352)
     expect SizeMismatch:
       discard waitFor runApp(ctxFor(dev, newSeq[byte](Stm32AppSize)))
+
+suite "Stm32 config sequencer":
+  test "assay config (CMD02) flashes 32768 bytes and re-locks":
+    let dev = newFakeDevice()
+    var ctx = ctxFor(dev, newSeq[byte](Stm32ConfigSize))
+    ctx.cfgCmd = CmdAssay
+    ctx.cfgPrompt = MatchPromptAssay
+    let res = waitFor runConfig(ctx)
+    check res.relocked
+  test "chip config (CMD01) flashes 32768 bytes and re-locks":
+    let dev = newFakeDevice()
+    var ctx = ctxFor(dev, newSeq[byte](Stm32ConfigSize))
+    ctx.cfgCmd = CmdChip
+    ctx.cfgPrompt = MatchPromptChip
+    let res = waitFor runConfig(ctx)
+    check res.relocked
+  test "wrong-size config (32767 B) raises PayloadError pre-flight with 0 writes":
+    let dev = newFakeDevice()
+    var ctx = ctxFor(dev, newSeq[byte](Stm32ConfigSize - 1))
+    expect PayloadError:
+      discard waitFor runConfig(ctx)
+    check dev.writeCount == 0
