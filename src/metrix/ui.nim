@@ -326,6 +326,11 @@ proc setText(id, txt: string) =
 
 const RepoUrl = "https://github.com/elijahr/metrix-firmware-updater"
 
+proc currentErrorText(): string =
+  let runErr = ($jsGetText(byId("run-error"))).strip()
+  if runErr.len > 0: return runErr
+  ($jsGetText(byId("file-error"))).strip()
+
 proc buildUiDiagnosticReport(app: UiApp; maxLogChars = 0): string =
   let modeStr =
     if app.backend == sbUnicorn:
@@ -344,26 +349,24 @@ proc buildUiDiagnosticReport(app: UiApp; maxLogChars = 0): string =
     app.lastChip,
     app.lastAssay,
     app.lastEsp,
-    $jsGetText(byId("run-error")),
+    currentErrorText(),
     $jsGetText(byId("log")),
     app.legacyEspBle,
     maxLogChars = maxLogChars
   )
 
 proc handleCopyReport(app: UiApp; statusId: string) {.async.} =
-  let report = buildUiDiagnosticReport(app, maxLogChars = 0)
+  let title = suggestIssueTitle(currentErrorText(), $jsGetText(byId("log")))
+  let report = "Suggested Issue Title: " & title & "\n\n" & buildUiDiagnosticReport(app, maxLogChars = 0)
   let ok = await jsCopyToClipboard(report.cstring)
   setText(statusId,
     if ok: "Copied scrubbed report (serial numbers removed)."
     else: "Copy failed — copy from Serial & Protocol Terminal Output instead.")
 
 proc handleOpenIssue(app: UiApp) =
+  let rawLog = $jsGetText(byId("log"))
+  let title = suggestIssueTitle(currentErrorText(), rawLog)
   let body = buildUiDiagnosticReport(app, maxLogChars = 3200)
-  let errClean = scrubDiagnostics(($jsGetText(byId("run-error"))).strip())
-  var firstLine = if errClean.len > 0: errClean.splitLines()[0].strip() else: ""
-  if firstLine.len > 80:
-    firstLine = firstLine[0 ..< 77] & "..."
-  let title = if firstLine.len > 0: "Bug: " & firstLine else: "Bug: "
   jsOpenExternal(buildGitHubIssueUrl(RepoUrl, title, body).cstring)
 
 proc fmt1(x: float): string = formatFloat(x, ffDecimal, 1)

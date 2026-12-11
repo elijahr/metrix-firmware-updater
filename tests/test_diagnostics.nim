@@ -48,8 +48,20 @@ suite "diagnostics scrubber and issue report":
     check trimmed.contains("line-100:")
     check trimmed.contains("legacy BLE behavior detected")
 
-  test "buildGitHubIssueUrl URL-encodes title and body":
+  test "suggestIssueTitle uses errorText or latest log [ERROR]/[WARN] and scrubs/truncates":
+    check suggestIssueTitle("[ProbeError] R200000B001234 failed", "") == "Bug: [ProbeError] R2xxxxxxBxxxxxx failed"
+    check suggestIssueTitle("", "[INFO] ok\n[ERROR:Bundle] Missing chip config for Metrix Reader 1234\n") ==
+      "Bug: Missing chip config for Metrix Reader XXXX"
+    check suggestIssueTitle("", "[INFO] ok\n[WARN] Initial probe timed out\n") == "Bug: Initial probe timed out"
+    check suggestIssueTitle("", "[INFO] all good\n") == "Bug report"
+    let longErr = "x".repeat(120)
+    let longTitle = suggestIssueTitle(longErr, "")
+    check longTitle.len == 85 # "Bug: " + 77 + "..."
+    check longTitle.endsWith("...")
+
+  test "buildGitHubIssueUrl URL-encodes title and body with %20 and labels=bug":
     let u = buildGitHubIssueUrl("https://github.com/elijahr/metrix-firmware-updater/", "Bug: CMD01 timeout", "Line 1\nLine 2")
-    check u.startsWith("https://github.com/elijahr/metrix-firmware-updater/issues/new?title=")
-    check u.contains(encodeUrl("Bug: CMD01 timeout"))
-    check u.contains(encodeUrl("Line 1\nLine 2"))
+    check u.startsWith("https://github.com/elijahr/metrix-firmware-updater/issues/new?labels=bug&title=")
+    check u.contains(encodeUrl("Bug: CMD01 timeout", usePlus = false))
+    check u.contains(encodeUrl("Line 1\nLine 2", usePlus = false))
+    check not u.contains("+")

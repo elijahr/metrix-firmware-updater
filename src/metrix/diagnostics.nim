@@ -232,7 +232,28 @@ proc buildIssueReport*(mode, pageUrl, userAgent, mcu, chip, assay, esp, errorTex
   md.add("\n```\n")
   result = scrubDiagnostics(md)
 
+proc suggestIssueTitle*(errorText, rawLog: string): string =
+  var raw = errorText.strip()
+  if raw.len == 0 and rawLog.len > 0:
+    let lines = rawLog.splitLines()
+    for tag in ["[ERROR", "[WARN"]:
+      for idx in countdown(lines.len - 1, 0):
+        let ln = lines[idx].strip()
+        if ln.startsWith(tag):
+          let rb = ln.find(']')
+          let msg = if rb >= 0 and rb + 1 < ln.len: ln[rb + 1 .. ^1].strip() else: ln
+          raw = if msg.len > 0: msg else: ln
+          break
+      if raw.len > 0:
+        break
+  var clean = scrubDiagnostics(raw).replace("\r", " ").replace("\n", " ").strip()
+  if clean.len == 0:
+    return "Bug report"
+  if clean.len > 80:
+    clean = clean[0 ..< 77] & "..."
+  "Bug: " & clean
+
 proc buildGitHubIssueUrl*(repoUrl, title, body: string): string =
   var base = repoUrl.strip()
   base.removeSuffix("/")
-  base & "/issues/new?title=" & encodeUrl(title) & "&body=" & encodeUrl(body)
+  base & "/issues/new?labels=bug&title=" & encodeUrl(title, usePlus = false) & "&body=" & encodeUrl(body, usePlus = false)
