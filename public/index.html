@@ -828,6 +828,11 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
         </div>
 
         <div class="inline-err" id="run-error" role="alert"></div>
+        <div id="error-report-bar" class="actions" style="margin-top:8px;" hidden>
+          <button id="btn-report-issue-err" type="button" class="secondary small">Report Issue on GitHub</button>
+          <button id="btn-copy-report-err" type="button" class="secondary small">Copy Scrubbed Report</button>
+          <span id="copy-report-err-status" class="hint" aria-live="polite"></span>
+        </div>
 
         <div class="wiz-nav">
           <button id="btn-step3-back" type="button" class="ghost">&larr; Back</button>
@@ -841,6 +846,9 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
         <div class="quiet-body">
           <div class="actions" style="margin:0 0 8px;">
             <button id="btn-clear-log" type="button" class="secondary small">Clear Log</button>
+            <button id="btn-copy-report" type="button" class="secondary small">Copy Scrubbed Report</button>
+            <button id="btn-report-issue" type="button" class="secondary small">Report Issue on GitHub</button>
+            <span id="copy-report-status" class="hint" aria-live="polite"></span>
           </div>
           <pre id="log"></pre>
         </div>

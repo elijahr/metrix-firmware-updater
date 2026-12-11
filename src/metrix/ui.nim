@@ -13,6 +13,7 @@ import "./payloads"
 import "./sequencers"
 import "./errors"
 import "./constants"
+import "./diagnostics"
 
 const
   DefaultPace256Ms = 22
@@ -93,6 +94,31 @@ proc jsGetValue(el: Element): cstring {.importjs: "(function(e){ return e ? Stri
 proc jsSetHtml(el: Element; h: cstring) {.importjs: "(function(e, h){ if (e) e.innerHTML = h; })(#, #)".}
 proc jsScrollBottom(el: Element) {.importjs: "(function(e){ if (e) e.scrollTop = e.scrollHeight; })(#)".}
 proc jsSetInterval(cb: proc(); ms: int): int {.importjs: "setInterval(#, #)".}
+proc jsGetText(el: Element): cstring {.importjs: "(function(e){ return e ? (e.textContent || '') : ''; })(#)".}
+proc jsNavigatorUserAgent(): cstring {.importjs: "(typeof navigator !== 'undefined' && navigator.userAgent ? navigator.userAgent : '')".}
+proc jsWindowLocationHref(): cstring {.importjs: "(typeof window !== 'undefined' && window.location ? window.location.href : '')".}
+proc jsOpenExternal(url: cstring) {.importjs: "(function(u){ try { window.open(u, '_blank', 'noopener'); } catch (e) {} })(#)".}
+proc jsCopyToClipboard(txt: cstring): Future[bool] {.importjs: """
+  (async function(t){
+    try {
+      if (navigator && navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(t);
+        return true;
+      }
+    } catch (e) {}
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = t;
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return Boolean(ok);
+    } catch (e) { return false; }
+  })(#)
+""".}
 
 proc jsSetFileOnInput(el: Element; name: cstring; u8: JsObject) {.importjs: """
   (function(input, fname, bytes) {
@@ -287,6 +313,53 @@ proc appendLog(line: string) =
 proc setText(id, txt: string) =
   let el = byId(id)
   if el != nil: el.textContent = txt.cstring
+  if id == "run-error":
+    jsSetHidden(byId("error-report-bar"), txt.len == 0)
+    if txt.len == 0:
+      let s = byId("copy-report-err-status")
+      if s != nil: s.textContent = "".cstring
+
+const RepoUrl = "https://github.com/elijahr/metrix-firmware-updater"
+
+proc buildUiDiagnosticReport(app: UiApp; maxLogChars = 0): string =
+  let modeStr =
+    if app.backend == sbUnicorn:
+      "Emulator (" & (if app.isUsbMode: "USB" else: "BLE") & ")"
+    elif not app.isConnected:
+      "Disconnected"
+    elif app.isUsbMode:
+      "USB-C"
+    else:
+      "Bluetooth"
+  buildIssueReport(
+    modeStr,
+    $jsWindowLocationHref(),
+    $jsNavigatorUserAgent(),
+    app.lastMcu,
+    app.lastChip,
+    app.lastAssay,
+    app.lastEsp,
+    $jsGetText(byId("run-error")),
+    $jsGetText(byId("log")),
+    app.legacyEspBle,
+    maxLogChars = maxLogChars
+  )
+
+proc handleCopyReport(app: UiApp; statusId: string) {.async.} =
+  let report = buildUiDiagnosticReport(app, maxLogChars = 0)
+  let ok = await jsCopyToClipboard(report.cstring)
+  setText(statusId,
+    if ok: "Copied scrubbed report (serial numbers removed)."
+    else: "Copy failed — copy from Serial & Protocol Terminal Output instead.")
+
+proc handleOpenIssue(app: UiApp) =
+  let body = buildUiDiagnosticReport(app, maxLogChars = 3200)
+  let errClean = scrubDiagnostics(($jsGetText(byId("run-error"))).strip())
+  var firstLine = if errClean.len > 0: errClean.splitLines()[0].strip() else: ""
+  if firstLine.len > 80:
+    firstLine = firstLine[0 ..< 77] & "..."
+  let title = if firstLine.len > 0: "Bug: " & firstLine else: "Bug: "
+  jsOpenExternal(buildGitHubIssueUrl(RepoUrl, title, body).cstring)
 
 proc fmt1(x: float): string = formatFloat(x, ffDecimal, 1)
 proc fmt2(x: float): string = formatFloat(x, ffDecimal, 2)
@@ -780,11 +853,13 @@ proc probeDeviceInfo(app: UiApp; versionTimeoutMs: int = 8000) {.async.} =
     if app.isUsbMode:
       await proto.enableDebugMode()
     var v: JsonNode
+    var bleNeededRetry = false
     try:
       v = await proto.version(versionTimeoutMs)
     except TimeoutError as e:
       if not app.isConnected:
         raise e
+      bleNeededRetry = true
       appendLog("[BLE] Retrying version check...")
       await sleepMs(500)
       await proto.flushRx()
@@ -815,13 +890,17 @@ proc probeDeviceInfo(app: UiApp; versionTimeoutMs: int = 8000) {.async.} =
           renderTelemetry(app)
           return
         raise e2
-    app.legacyEspBle = false
+    let detectedLegacyEsp = bleNeededRetry and (not app.isUsbMode) and (app.backend == sbNone) and app.ble.hasEspOtaChars()
+    app.legacyEspBle = detectedLegacyEsp
     var espV = ""
     if app.backend == sbUnicorn and not app.isUsbMode:
       try:
         espV = await proto.espVersion(3000)
       except CatchableError:
         espV = ""
+    elif detectedLegacyEsp:
+      espV = "v1.0.1 (legacy — update first)"
+      appendLog("[BLE] First CMD17* round stalled before retry — legacy ESP v1.0.1 detected. Step 3 will update Bluetooth to v1.0.6 first.")
     let sn = v{"reader_sn"}.getStr("?")
     let mcu = v{"mcu_firmware_version"}.getStr("?")
     let s355 = v{"aducm355_version"}.getStr("?")
@@ -854,6 +933,8 @@ proc probeDeviceInfo(app: UiApp; versionTimeoutMs: int = 8000) {.async.} =
         "Device did not identify as a Metrix Reader Gen 2 (reported SN: " & sn & "). Updates are blocked for safety."
       elif app.devMode:
         techSummary
+      elif detectedLegacyEsp:
+        "Connected to Metrix Reader Gen 2 (" & sn & ") — legacy Bluetooth firmware v1.0.1 detected; Step 3 will update Bluetooth to v1.0.6 first"
       else:
         let note =
           if mcu == "v2.0.0" and chip == "v2.0.0-gen2.2" and assay == "v2.0.0-gen2.2":
@@ -1761,7 +1842,20 @@ proc startUi*(t: WebBleTransport) =
       discard handleFlash(app))
   if byId("btn-clear-log") != nil:
     byId("btn-clear-log").addEventListener("click".cstring, proc(ev: Event) =
-      setText("log", ""))
+      setText("log", "")
+      setText("copy-report-status", ""))
+  if byId("btn-copy-report") != nil:
+    byId("btn-copy-report").addEventListener("click".cstring, proc(ev: Event) =
+      discard handleCopyReport(app, "copy-report-status"))
+  if byId("btn-report-issue") != nil:
+    byId("btn-report-issue").addEventListener("click".cstring, proc(ev: Event) =
+      handleOpenIssue(app))
+  if byId("btn-copy-report-err") != nil:
+    byId("btn-copy-report-err").addEventListener("click".cstring, proc(ev: Event) =
+      discard handleCopyReport(app, "copy-report-err-status"))
+  if byId("btn-report-issue-err") != nil:
+    byId("btn-report-issue-err").addEventListener("click".cstring, proc(ev: Event) =
+      handleOpenIssue(app))
 
   if byId("btn-verify-files") != nil:
     byId("btn-verify-files").addEventListener("click".cstring, proc(ev: Event) =
