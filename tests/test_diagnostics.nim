@@ -54,6 +54,8 @@ suite "diagnostics scrubber and issue report":
       "Bug: Missing chip config for Metrix Reader XXXX"
     check suggestIssueTitle("", "[INFO] ok\n[WARN] Initial probe timed out\n") == "Bug: Initial probe timed out"
     check suggestIssueTitle("", "[INFO] all good\n") == "Bug report"
+    check suggestIssueTitle("", "[ERROR] User cancelled the requestDevice() chooser.\n[INFO] connected\n") == "Bug report"
+    check suggestIssueTitle("", "[ERROR] No port selected by the user.\n[WARN] Real warning\n") == "Bug: Real warning"
     let longErr = "x".repeat(120)
     let longTitle = suggestIssueTitle(longErr, "")
     check longTitle.len == 85 # "Bug: " + 77 + "..."

@@ -917,7 +917,7 @@ proc probeDeviceInfo(app: UiApp; versionTimeoutMs: int = 8000) {.async.} =
     let detectedLegacyEsp = bleNeededRetry and (not app.isUsbMode) and (app.backend == sbNone) and app.ble.hasEspOtaChars()
     app.legacyEspBle = detectedLegacyEsp
     var espV = ""
-    if app.backend == sbUnicorn and not app.isUsbMode:
+    if not app.isUsbMode and not detectedLegacyEsp:
       try:
         espV = await proto.espVersion(3000)
       except CatchableError:

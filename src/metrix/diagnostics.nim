@@ -240,6 +240,8 @@ proc suggestIssueTitle*(errorText, rawLog: string): string =
       for idx in countdown(lines.len - 1, 0):
         let ln = lines[idx].strip()
         if ln.startsWith(tag):
+          if ln.contains("User cancelled") or ln.contains("No port selected by the user"):
+            continue
           let rb = ln.find(']')
           let msg = if rb >= 0 and rb + 1 < ln.len: ln[rb + 1 .. ^1].strip() else: ln
           raw = if msg.len > 0: msg else: ln
