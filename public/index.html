@@ -702,7 +702,7 @@
         The only manufacturer-supported and recommended way to update a Metrix Reader Gen 2 is Aptitude Medical Systems&rsquo; official iOS app
         (<a href="https://www.aptitudemedical.com/reader/app" target="_blank" rel="noopener">official update instructions</a>).
         If you own or can borrow an iPhone or iPad, we strongly advise using the official app to preserve manufacturer support, warranty coverage, and validated device operation.
-        This experimental tool is shared strictly as an unofficial fallback for users without access to an iOS device.
+        This experimental tool was created for personal use and is shared in case others find it useful. No warranty is provided and outcomes are not guaranteed&mdash;you assume all risk, including the possibility of rendering your reader unusable or voiding its warranty.
       </div>
 
       <nav class="wizard-tabs" aria-label="Update steps">
@@ -791,12 +791,20 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
         <div id="flash-disclaimer" class="notice warn" role="note" style="display:block;">
           <strong>Important Notice &amp; Risk Acknowledgment:</strong>
           Aptitude Medical Systems&rsquo; official iOS app (<a href="https://www.aptitudemedical.com/reader/app" target="_blank" rel="noopener">aptitudemedical.com/reader/app</a>) is the only manufacturer-supported and recommended way to update your reader; if you rely on manufacturer warranty, support, or guaranteed device operation, use the official iOS app instead.
-          This updater is an unofficial, experimental project created for personal use and shared with the community. It is <strong>not</strong> associated with, affiliated with, endorsed by, or supported by Aptitude Medical Systems, Inc., and no vendor firmware is supplied or hosted by this site.
-          This tool is provided <strong>&ldquo;AS IS&rdquo; with no warranty of any kind</strong>; using it <strong>may void your reader&rsquo;s manufacturer warranty</strong>.
-          You accept full risk and agree that the author and contributors are <strong>not responsible or liable</strong> if your reader malfunctions, breaks or becomes permanently unusable, fails to operate, or produces invalid or inaccurate test results. Not a medical device.
+          This experimental tool was created for personal use and is shared in case others find it useful. It is <strong>not</strong> associated with, affiliated with, endorsed by, or supported by Aptitude Medical Systems, Inc., and no vendor firmware is supplied or hosted by this site.
+          <strong>No warranty is provided and the outcome is not guaranteed</strong>&mdash;using it <strong>may void your reader&rsquo;s manufacturer warranty</strong>. You assume all risk and agree that the author and contributors are not responsible or liable for any damage or loss. Not a medical device.
+          <div style="margin-top:8px;">
+            <strong>Realistic worst-case scenarios:</strong>
+            <ul style="margin:4px 0 0; padding-left:20px;">
+              <li><strong>Permanent device failure (&ldquo;bricking&rdquo;):</strong> Your reader could become unresponsive or permanently unusable, requiring replacement at your own expense.</li>
+              <li><strong>Voided warranty or loss of support:</strong> Aptitude Medical Systems may refuse warranty coverage, support, or replacement for a reader updated with unofficial software.</li>
+              <li><strong>Hardware or connectivity faults:</strong> A failed or interrupted update could disable Bluetooth, prevent cartridge detection, or leave the reader stuck in an error state.</li>
+              <li><strong>Failed, invalid, or inaccurate test results:</strong> Corrupted or mismatched firmware/config slots could waste test cartridges or produce invalid, false-negative, or false-positive results.</li>
+            </ul>
+          </div>
           <label style="display:flex; align-items:flex-start; gap:8px; margin-top:10px; font-weight:600; cursor:pointer;">
             <input id="chk-agree-disclaimer" type="checkbox" style="margin-top:3px; flex-shrink:0;">
-            <span>I understand and agree that this is an unofficial, experimental tool provided with no warranty, that using it may void my device&rsquo;s warranty, and that I accept full responsibility if my reader malfunctions, breaks, or produces invalid or inaccurate results.</span>
+            <span>I understand and agree that this is an unofficial, experimental tool created for personal use with no warranty or guaranteed outcome, that using it may void my device&rsquo;s warranty, and that I accept full responsibility if my reader malfunctions, breaks, or produces invalid or inaccurate results.</span>
           </label>
         </div>
 
