@@ -699,9 +699,9 @@
 
       <div class="notice" style="background:var(--surface); border-left:4px solid var(--accent);" role="note">
         <strong>Official iOS app recommended:</strong>
-        The only manufacturer-supported way to update a Metrix Reader Gen 2 is Aptitude Medical Systems&rsquo; official iOS app
+        The only manufacturer-supported way to update a Metrix Reader Gen 2 is Aptitude Medical Systems' official iOS app
         (<a href="https://www.aptitudemedical.com/reader/app" target="_blank" rel="noopener">official update instructions</a>).
-        If you own or can borrow an iPhone or iPad, we strongly advise using it to preserve warranty coverage and support. This experimental personal tool carries no warranty or guaranteed outcome.
+        If you own or can borrow an iPhone or iPad, use the official app to keep warranty coverage and support. This experimental personal tool comes with no warranty or guaranteed outcome.
       </div>
 
       <nav class="wizard-tabs" aria-label="Update steps">
@@ -723,8 +723,8 @@
       <section id="wiz-step-1" class="wizard-panel" aria-labelledby="tab-step-1">
         <h2>Get the official firmware file</h2>
         <p class="lead">
-          Select the official <code>.ipa</code> file &mdash; or select the <code>.bin</code> files.
-          Everything runs privately in your browser and is verified before touching your reader.
+          Select the official <code>.ipa</code> file, or select the <code>.bin</code> files.
+          Everything runs locally in your browser and is checked before touching your reader.
         </p>
 
         <div class="actions">
@@ -735,15 +735,15 @@
 
         <h3 style="font-size:1.05rem; margin:24px 0 8px;">Don't have the firmware file yet?</h3>
         <ol class="step-list">
-          <li>Use an Apple ID that has accepted Apple's store terms. If you just created a new Apple ID, sign in with it once in <strong>iTunes</strong>, <strong>Apple Music</strong>, or <strong>Apple TV</strong> on Windows or Mac.</li>
+          <li>Use an Apple ID that has accepted Apple's store terms. If you just created a new Apple ID, sign in once in iTunes, Apple Music, or Apple TV on Windows or Mac.</li>
           <li>Install <a href="https://github.com/majd/ipatool/releases" target="_blank" rel="noopener">ipatool</a> for Windows, Mac, or Linux (on Mac with Homebrew: <code>brew install ipatool</code>).</li>
           <li>
             Open Terminal (Mac/Linux) or PowerShell (Windows) and run:
             <pre class="mono" style="background:var(--surface); border:1px solid var(--border); padding:12px; border-radius:8px; overflow:auto; margin:8px 0 4px;">ipatool auth login
 ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-reader-firmware-updater -o metrix.ipa</pre>
-            <span class="hint">If you run into trouble authenticating with <code>ipatool</code>, search the <a href="https://github.com/majd/ipatool/issues" target="_blank" rel="noopener">ipatool GitHub issues</a> for users facing similar sign-in errors and suggested solutions.</span>
+            <span class="hint">If you run into trouble signing in with <code>ipatool</code>, search the <a href="https://github.com/majd/ipatool/issues" target="_blank" rel="noopener">ipatool GitHub issues</a> for similar errors and workarounds.</span>
           </li>
-          <li>Click <strong>Choose Firmware File (.ipa or .bin)</strong> above and select <code>metrix.ipa</code>.</li>
+          <li>Click Choose Firmware File (.ipa or .bin) above and select <code>metrix.ipa</code>.</li>
         </ol>
 
         <div class="wiz-nav">
@@ -764,8 +764,8 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
         </div>
 
         <p class="hint">
-          <strong>USB-C (Windows/Mac/Linux/Chromebook):</strong> Plug in your reader with a data USB-C cable and choose <em>USB Serial / CH340</em>.<br>
-          <strong>Bluetooth:</strong> If asked for a pairing PIN, enter the <strong>last 6 digits</strong> of the serial number printed on the bottom of your reader. If Bluetooth keeps scanning without finding your reader: (1) gently tap the <strong>small reset pinhole next to the USB-C port</strong> once with a paperclip or SIM tool while plugged in&mdash;it will usually appear right away; (2) if it still does not appear, open your computer or phone&rsquo;s <strong>Bluetooth settings</strong>, <strong>Forget / Remove</strong> <code>Metrix Reader</code> if already paired, and tap the reset pinhole again.
+          <strong>USB-C (Windows, Mac, Linux, Chromebook):</strong> Plug in your reader with a data USB-C cable and choose <em>USB Serial / CH340</em>.<br>
+          <strong>Bluetooth:</strong> If asked for a pairing PIN, enter the last 6 digits of the serial number printed on the bottom of your reader. If Bluetooth keeps scanning without finding your reader, tap the small reset pinhole next to the USB-C port once with a paperclip or SIM tool while plugged in. If it still does not appear, open your computer or phone's Bluetooth settings, forget <code>Metrix Reader</code> if it is already paired, and tap the reset pinhole again.
         </p>
 
         <div class="row" style="margin-top:16px;">
@@ -788,22 +788,22 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
         </p>
 
         <div id="flash-disclaimer" class="notice warn" role="note" style="display:block;">
-          <strong>Important Notice &amp; Risk Acknowledgment:</strong>
-          Aptitude Medical Systems&rsquo; official iOS app (<a href="https://www.aptitudemedical.com/reader/app" target="_blank" rel="noopener">aptitudemedical.com/reader/app</a>) is the only manufacturer-supported and recommended way to update your reader; if you rely on manufacturer warranty, support, or guaranteed device operation, use the official iOS app instead.
-          This experimental tool was created for personal use and is shared in case others find it useful. It is <strong>not</strong> associated with, affiliated with, endorsed by, or supported by Aptitude Medical Systems, Inc., and no vendor firmware is supplied or hosted by this site.
-          <strong>No warranty is provided and the outcome is not guaranteed</strong>&mdash;using it <strong>may void your reader&rsquo;s manufacturer warranty</strong>. You assume all risk and agree that the author and contributors are not responsible or liable for any damage or loss. Not a medical device.
+          <strong>Notice and risk acknowledgment:</strong>
+          Aptitude Medical Systems' official iOS app (<a href="https://www.aptitudemedical.com/reader/app" target="_blank" rel="noopener">aptitudemedical.com/reader/app</a>) is the only manufacturer-supported way to update your reader. If you rely on manufacturer warranty, support, or guaranteed operation, use the official iOS app instead.
+          This experimental tool was created for personal use and shared in case others find it useful. It is not affiliated with, endorsed by, or supported by Aptitude Medical Systems, Inc., and no vendor firmware is supplied or hosted by this site.
+          No warranty is provided, outcomes are not guaranteed, and using this tool may void your reader's manufacturer warranty. You accept all risk and agree that the author and contributors are not responsible or liable for any damage or loss. Not a medical device.
           <div style="margin-top:8px;">
             <strong>Realistic worst-case scenarios:</strong>
             <ul style="margin:4px 0 0; padding-left:20px;">
-              <li><strong>Permanent device failure (&ldquo;bricking&rdquo;):</strong> Your reader could become unresponsive or permanently unusable, requiring replacement at your own expense.</li>
-              <li><strong>Voided warranty or loss of support:</strong> Aptitude Medical Systems may refuse warranty coverage, support, or replacement for a reader updated with unofficial software.</li>
-              <li><strong>Hardware or connectivity faults:</strong> A failed or interrupted update could disable Bluetooth, prevent cartridge detection, or leave the reader stuck in an error state.</li>
-              <li><strong>Failed, invalid, or inaccurate test results:</strong> Corrupted or mismatched firmware/config slots could waste test cartridges or produce invalid, false-negative, or false-positive results.</li>
+              <li>Permanent device failure ("bricking"): your reader could stop responding or become permanently unusable, requiring replacement at your own expense.</li>
+              <li>Voided warranty or loss of support: Aptitude Medical Systems may refuse warranty coverage, support, or replacement for a reader updated with unofficial software.</li>
+              <li>Hardware or connectivity faults: a failed or interrupted update could break Bluetooth, prevent cartridge detection, or leave the reader stuck in an error state.</li>
+              <li>Failed, invalid, or inaccurate test results: corrupted or mismatched firmware or config slots could waste test cartridges or produce invalid, false-negative, or false-positive results.</li>
             </ul>
           </div>
           <label style="display:flex; align-items:flex-start; gap:8px; margin-top:10px; font-weight:600; cursor:pointer;">
             <input id="chk-agree-disclaimer" type="checkbox" style="margin-top:3px; flex-shrink:0;">
-            <span>I understand and agree that this is an unofficial, experimental tool created for personal use with no warranty or guaranteed outcome, that using it may void my device&rsquo;s warranty, and that I accept full responsibility if my reader malfunctions, breaks, or produces invalid or inaccurate results.</span>
+            <span>I understand and agree that this is an unofficial, experimental tool created for personal use with no warranty or guaranteed outcome, that using it may void my device's warranty, and that I accept full responsibility if my reader malfunctions, breaks, or produces invalid or inaccurate results.</span>
           </label>
         </div>
 
@@ -823,7 +823,7 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
         <div id="reader-versions-step3" class="version-list" hidden aria-live="polite"></div>
 
         <div id="wiz-powercycle-tip" class="notice warn" style="display:none;" role="status">
-          <strong>One quick step if your reader didn't restart on its own:</strong>
+          <strong>If your reader didn't restart on its own:</strong>
           Unplug the USB-C power cable for 2 seconds, plug it back in, wait 3 seconds, and click <strong>Check Current Version</strong> above.
         </div>
 
@@ -842,7 +842,7 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
 
       <!-- SERIAL & PROTOCOL TERMINAL OUTPUT -->
       <details id="log-disclosure" class="quiet">
-        <summary>Serial &amp; Protocol Terminal Output (TX / RX)</summary>
+        <summary>Serial and protocol terminal output (TX / RX)</summary>
         <div class="quiet-body">
           <div class="actions" style="margin:0 0 8px;">
             <button id="btn-clear-log" type="button" class="secondary small">Clear Log</button>
@@ -856,23 +856,23 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
 
       <!-- TROUBLESHOOTING & RECOVERY -->
       <details id="troubleshooting-disclosure" class="quiet">
-        <summary>Troubleshooting &amp; Recovery</summary>
+        <summary>Troubleshooting and recovery</summary>
         <div class="quiet-body hint">
           <p style="margin-top:0;">
-            <strong>Bluetooth (OTA) update failed or disconnected?</strong>
-            Your reader downloads main firmware into an isolated staging bank first &mdash; an interrupted transfer will <strong>not</strong> overwrite your working reader firmware. Unplug the power cable for 5 seconds, plug back in, and retry using a <strong>USB-C data cable</strong> instead (Step 2 &rarr; <em>Connect with USB-C Cable</em>). USB-C bypasses Bluetooth completely and talks directly to the main processor.
+            <strong>Bluetooth update failed or disconnected:</strong>
+            Your reader downloads main firmware into an isolated staging bank first, so an interrupted transfer will not overwrite your working reader firmware. Unplug the power cable for 5 seconds, plug it back in, and retry with a USB-C data cable instead (in Step 2, choose Connect with USB-C Cable). USB-C bypasses Bluetooth and talks directly to the main processor.
           </p>
           <p>
             <strong>Bluetooth pairing asks for a PIN:</strong>
-            Enter the <strong>last 6 digits</strong> of the serial number printed on the bottom label of your reader (for example, <code>R200000B001234</code> uses <code>001234</code>). If Bluetooth keeps scanning without finding the reader, tap the small reset pinhole next to the USB-C port once while plugged in; if needed, also remove/forget <code>Metrix Reader</code> in OS Bluetooth settings and tap the pinhole again.
+            Enter the last 6 digits of the serial number printed on the bottom label of your reader (for example, <code>R200000B001234</code> uses <code>001234</code>). If Bluetooth keeps scanning without finding the reader, tap the small reset pinhole next to the USB-C port once while plugged in. If needed, forget <code>Metrix Reader</code> in OS Bluetooth settings and tap the pinhole again.
           </p>
           <p>
-            <strong>Reader light stays dark after finishing?</strong>
-            Unplug power for 2&ndash;5 seconds and reconnect so older bootloaders finish switching to the new bank, then wait for the center light to turn solid white. If a reader fails to respond to cartridges because station lock (<code>CMD97*</code>) was toggled on manually in Developer Mode, power-cycling clears it back to standby.
+            <strong>Reader light stays dark after finishing:</strong>
+            Unplug power for 2 to 5 seconds and plug it back in so older bootloaders finish switching to the new bank, then wait for the center light to turn solid white. If a reader stops responding to cartridges after station lock (<code>CMD97*</code>) was turned on in Developer Mode, power-cycling clears it back to standby.
           </p>
           <p style="margin-bottom:0;">
             <strong>How to reset the reader:</strong>
-            To reset a Metrix Reader Gen 2 (with no test cartridge inserted), gently tap the <strong>small reset pinhole right next to the USB-C port</strong> once with a paperclip or SIM tool while plugged in, or unplug USB-C power for 5&ndash;10 seconds and plug it back in. Wait for the center light to turn steady white. If a firmware update failed, retry over a USB-C data cable.
+            Make sure no test cartridge is inserted, then tap the small reset pinhole right next to the USB-C port once with a paperclip or SIM tool while plugged in, or unplug USB-C power for 5 to 10 seconds and plug it back in. Wait for the center light to turn steady white. If an update failed, retry over a USB-C data cable.
           </p>
         </div>
       </details>
@@ -880,22 +880,22 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
       <section id="dev-firmware-tools" class="dev-two-col" aria-label="Developer Reader and Firmware Tools">
         <div class="dev-section" aria-label="Connected Reader">
           <div class="dev-section-hdr">
-            <h3>Connected Reader</h3>
+            <h3>Connected reader</h3>
             <button id="btn-dev-probe" type="button" class="secondary small"
                     title="Read-only query (CMD17* / CMD10* version report, BLE01* over Bluetooth). Never writes flash or changes reader state.">Re-read Info</button>
           </div>
-          <div class="stat-row"><span>Connection</span><span class="mono" id="dev-info-conn">&mdash;</span></div>
-          <div class="stat-row"><span>Serial Number</span><span class="mono" id="dev-info-sn">&mdash;</span></div>
-          <div class="stat-row"><span>MCU Firmware</span><span class="mono" id="dev-info-mcu">&mdash;</span></div>
-          <div class="stat-row"><span>ADuCM355 Firmware</span><span class="mono" id="dev-info-355">&mdash;</span></div>
-          <div class="stat-row"><span>Chip Config</span><span class="mono" id="dev-info-chip">&mdash;</span></div>
-          <div class="stat-row"><span>Assay Config</span><span class="mono" id="dev-info-assay">&mdash;</span></div>
-          <div class="stat-row"><span>ESP32 Bluetooth</span><span class="mono" id="dev-info-esp">&mdash;</span></div>
+          <div class="stat-row"><span>Connection</span><span class="mono" id="dev-info-conn">-</span></div>
+          <div class="stat-row"><span>Serial Number</span><span class="mono" id="dev-info-sn">-</span></div>
+          <div class="stat-row"><span>MCU Firmware</span><span class="mono" id="dev-info-mcu">-</span></div>
+          <div class="stat-row"><span>ADuCM355 Firmware</span><span class="mono" id="dev-info-355">-</span></div>
+          <div class="stat-row"><span>Chip Config</span><span class="mono" id="dev-info-chip">-</span></div>
+          <div class="stat-row"><span>Assay Config</span><span class="mono" id="dev-info-assay">-</span></div>
+          <div class="stat-row"><span>ESP32 Bluetooth</span><span class="mono" id="dev-info-esp">-</span></div>
         </div>
 
         <div class="dev-section" aria-label="Firmware">
           <div class="dev-section-hdr">
-            <h3>Firmware Slots</h3>
+            <h3>Firmware slots</h3>
             <button id="btn-verify-files" type="button" class="secondary small"
                     title="Re-run size, ARM vector table, SHA-256 trailer, and ESP32 header verification across all loaded slots">Verify</button>
           </div>
@@ -903,25 +903,25 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
           <div id="synth-status" class="hint" style="margin-bottom:8px;"></div>
 
           <div class="slot-item" title="Main STM32L4 application binary flashed via CMD03* to staging 0x08040000 (must be 196,608 B with valid Cortex-M4F vector table and 0x2A000 SHA-256 trailer)">
-            <label for="file-app">STM32 Application (<code>CMD03</code> &middot; 196,608 B)</label>
+            <label for="file-app">STM32 Application (<code>CMD03</code>, 196,608 B)</label>
             <input id="file-app" type="file" accept=".bin" title="Select STM32_Application-*.bin (exact 196,608 bytes)">
             <div class="hint mono slot-verify" id="verify-file-app"></div>
           </div>
 
           <div class="slot-item" title="Assay procedure stages and thermal targets flashed via CMD02* to 0x08070000 (exact 32,768 B)">
-            <label for="file-assay">Assay Config (<code>CMD02</code> &middot; 32,768 B)</label>
+            <label for="file-assay">Assay Config (<code>CMD02</code>, 32,768 B)</label>
             <input id="file-assay" type="file" accept=".bin" title="Select STM32_Config_Assay-*.bin (exact 32,768 bytes)">
             <div class="hint mono slot-verify" id="verify-file-assay"></div>
           </div>
 
           <div class="slot-item" title="Cartridge / chip profile lookup table flashed via CMD01* to 0x08078000 (exact 32,768 B)">
-            <label for="file-chip">Chip Config (<code>CMD01</code> &middot; 32,768 B)</label>
+            <label for="file-chip">Chip Config (<code>CMD01</code>, 32,768 B)</label>
             <input id="file-chip" type="file" accept=".bin" title="Select STM32_Config_Chip-*.bin (exact 32,768 bytes)">
             <div class="hint mono slot-verify" id="verify-file-chip"></div>
           </div>
 
           <div class="slot-item" title="ESP32-S3 Bluetooth co-processor OTA binary streamed over GATT ABF5/ABF6 when connected over Bluetooth (header 0xE9)">
-            <label for="file-esp32">ESP32-S3 BLE OTA (<code>0xE9</code> &middot; <code>ABF5/ABF6</code>)</label>
+            <label for="file-esp32">ESP32-S3 BLE OTA (<code>0xE9</code>, <code>ABF5/ABF6</code>)</label>
             <input id="file-esp32" type="file" accept=".bin" title="Select esp32_ble_ota-*.bin (0xE9 ESP-IDF image)">
             <div class="hint mono slot-verify" id="verify-file-esp32"></div>
           </div>
@@ -932,7 +932,7 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
             </label>
           </div>
           <div id="warn-esp32" class="opt-warn" role="status">
-            <strong>Heads up:</strong> The official iOS app flashes the Bluetooth bridge firmware (ESP32 BLE OTA) after the STM32 update by default. Keep this checked unless you intentionally want to keep older Bluetooth bridge firmware.
+            <strong>Note:</strong> The official iOS app flashes the Bluetooth bridge firmware (ESP32 BLE OTA) after the STM32 update by default. Keep this checked unless you want to keep older Bluetooth bridge firmware.
           </div>
 
           <div class="row">
@@ -941,7 +941,7 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
             </label>
           </div>
           <div id="warn-relock" class="opt-warn" role="status">
-            <strong>Warning:</strong> The official iOS app does <strong>not</strong> lock the reader after updating. Enabling <code>CMD97*</code> puts the reader into Station Locked state (<code>status 11</code>), which blocks test cartridges until unlocked with <code>CMD98*</code> or power-cycled.
+            <strong>Warning:</strong> The official iOS app does not lock the reader after updating. Enabling <code>CMD97*</code> puts the reader into Station Locked state (<code>status 11</code>), which blocks test cartridges until unlocked with <code>CMD98*</code> or power-cycled.
           </div>
 
           <div class="row" style="margin-bottom:0;">
@@ -987,17 +987,17 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
               <div class="reader-brand">METRIX</div>
               <div class="led-strip">
                 <div class="led-unit">
-                  <div class="led-orb" id="led-0" title="Left LED (PWM CCR) — Negative / IC indicator">&minus;</div>
+                  <div class="led-orb" id="led-0" title="Left LED (PWM CCR): negative / IC indicator">&minus;</div>
                   <div class="led-label">IC / Neg</div>
                   <div class="led-rgb" id="led-rgb-0">R:0 G:0 B:0</div>
                 </div>
                 <div class="led-unit">
-                  <div class="led-orb" id="led-1" title="Center LED (PWM CCR) — Standby / Running / OTA indicator">&bull;</div>
+                  <div class="led-orb" id="led-1" title="Center LED (PWM CCR): standby / running / OTA indicator">&bull;</div>
                   <div class="led-label">Status</div>
                   <div class="led-rgb" id="led-rgb-1">R:200 G:200 B:150</div>
                 </div>
                 <div class="led-unit">
-                  <div class="led-orb" id="led-2" title="Right LED (PWM CCR) — Positive target result indicator">+</div>
+                  <div class="led-orb" id="led-2" title="Right LED (PWM CCR): positive target result indicator">+</div>
                   <div class="led-label">Positive</div>
                   <div class="led-rgb" id="led-rgb-2">R:0 G:0 B:0</div>
                 </div>
@@ -1016,7 +1016,7 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
 
       <section class="dev-section" aria-label="Emulator Controls">
         <div class="dev-section-hdr">
-          <h3>Emulator Controls</h3>
+          <h3>Emulator controls</h3>
         </div>
         <div class="row">
           <label title="Checked = route emulator commands over STM32 USART1/huart6 (BLE framing with ACK01/ACK05). Unchecked = route over STM32 USART2/huart2 (USB-C verbose serial framing, gated by MOD03* in v2.0.0). Resets emulator when changed.">
@@ -1026,7 +1026,7 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
 
         <div class="row" style="margin-bottom:0;">
           <button id="btn-sim-unlock" type="button" class="secondary small"
-                  title="Send CMD98* to exit Station Locked state (status 11 -> 4 standby)">Unlock (CMD98*)</button>
+                  title="Send CMD98* to exit Station Locked state (status 11 to 4 standby)">Unlock (CMD98*)</button>
           <button id="btn-sim-lock" type="button" class="secondary small"
                   title="Send CMD97* to enter Station Locked factory state (status 11; blocks cartridge tests)">Lock (CMD97*)</button>
           <button id="btn-sim-reset" type="button" class="danger small"
@@ -1036,7 +1036,7 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
 
       <section class="dev-section" aria-label="Live Telemetry">
         <div class="dev-section-hdr">
-          <h3>Live Telemetry</h3>
+          <h3>Live telemetry</h3>
         </div>
         <div class="subpanel">
           <h4>Heaters</h4>
@@ -1059,11 +1059,11 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
         </div>
 
         <div class="subpanel" style="margin-bottom:0;">
-          <h4>Flash &amp; Versions</h4>
+          <h4>Flash and versions</h4>
           <div class="stat-row"><span>Active (<span class="mono">0x08010000</span>)</span><span class="mono" id="mem-active">0 B (v2.1.0)</span></div>
           <div class="stat-row"><span>Staging (<span class="mono">0x08040000</span>)</span><span class="mono" id="mem-staging">0 B | flag=0</span></div>
           <div class="stat-row"><span>Assay / Chip</span><span class="mono" id="mem-configs">0 B / 0 B</span></div>
-          <div class="stat-row"><span>ESP32 / Transfer</span><span class="mono" id="mem-esp">— | idle</span></div>
+          <div class="stat-row"><span>ESP32 / Transfer</span><span class="mono" id="mem-esp">- | idle</span></div>
         </div>
       </section>
       </div><!-- /.emu-col left -->
@@ -1072,7 +1072,7 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
       <!-- RUN TESTS -->
       <section class="dev-section" id="sim-panel" aria-label="Run Tests">
         <div class="dev-section-hdr">
-          <h3>Run Tests</h3>
+          <h3>Run tests</h3>
         </div>
 
         <div style="margin-bottom:10px;">
@@ -1093,7 +1093,7 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
           <button id="preset-flua" type="button" class="secondary small preset-btn" aria-pressed="false" title="Flu A (CH1) + IC (CH3) amplify (mask 0x0A)">Flu A+ (0x0A)</button>
           <button id="preset-flub" type="button" class="secondary small preset-btn" aria-pressed="false" title="Flu B (CH2) + IC (CH3) amplify (mask 0x0C)">Flu B+ (0x0C)</button>
           <button id="preset-co" type="button" class="secondary small preset-btn" aria-pressed="false" title="COVID-19 (CH0) + Flu A (CH1) + IC (CH3) co-infection (mask 0x0B)">COVID+FluA (0x0B)</button>
-          <button id="preset-invalid" type="button" class="secondary small preset-btn" aria-pressed="false" title="No Internal Control amplification — forces Invalid (mask 0x00)">Invalid (0x00)</button>
+          <button id="preset-invalid" type="button" class="secondary small preset-btn" aria-pressed="false" title="No Internal Control amplification (mask 0x00, invalid result)">Invalid (0x00)</button>
         </div>
         <div id="preset-status" class="hint" style="margin:-4px 0 10px;" aria-live="polite"></div>
 
@@ -1134,7 +1134,7 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
         </div>
 
         <details class="quiet" style="margin:8px 0 0;" open>
-          <summary>Waveforms &amp; Test Log</summary>
+          <summary>Waveforms and test log</summary>
           <div class="quiet-body">
             <div class="dev-group-title" style="margin-top:0;">ADuCM355 SWV (&minus;500 to +100 mV)</div>
             <canvas id="canvas-swv" class="plot" width="460" height="210"></canvas>
@@ -1150,7 +1150,7 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
       </div><!-- /#view-emulator -->
     </main>
     <footer class="hint" style="margin-top:28px; padding-top:14px; border-top:1px solid var(--border); font-size:0.8rem; line-height:1.5;">
-      Unofficial open-source project &middot; Not affiliated with Aptitude Medical Systems, Inc. &middot; No vendor firmware hosted &middot; Provided &ldquo;AS IS&rdquo; with no warranty under the <a href="https://github.com/elijahr/metrix-firmware-updater/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a> &middot; <a href="https://github.com/elijahr/metrix-firmware-updater" target="_blank" rel="noopener">Source on GitHub</a>
+      Unofficial open-source project &middot; Not affiliated with Aptitude Medical Systems, Inc. &middot; No vendor firmware hosted &middot; Provided "AS IS" with no warranty under the <a href="https://github.com/elijahr/metrix-firmware-updater/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a> &middot; <a href="https://github.com/elijahr/metrix-firmware-updater" target="_blank" rel="noopener">Source on GitHub</a>
     </footer>
   </div>
 

@@ -1,30 +1,30 @@
 # Metrix Reader Gen 2 Firmware Updater
 
-**[Open the Web Updater](https://elijahr.github.io/metrix-firmware-updater/)**
+[Open the Web Updater](https://elijahr.github.io/metrix-firmware-updater/)
 
-Browser-based updater for **Metrix Reader Gen 2** hardware on macOS, Windows, Linux, ChromeOS, and Android using **Google Chrome** or **Microsoft Edge**. Everything runs locally in your browser—open the updater link above for step-by-step instructions on downloading `metrix.ipa`, connecting over USB-C or Bluetooth, updating your reader, and troubleshooting.
+This is a browser-based updater for Metrix Reader Gen 2 hardware on macOS, Windows, Linux, ChromeOS, and Android using Google Chrome or Microsoft Edge. Everything runs locally in your browser. The page walks through downloading `metrix.ipa` from Apple, connecting over USB-C or Bluetooth, updating the reader, and troubleshooting if anything stalls.
 
-> **Disclaimer & Legal Notice**
-> - **Official iOS app recommended:** The only manufacturer-supported way to update a Metrix Reader Gen 2 is Aptitude Medical Systems' official iOS app ([aptitudemedical.com/reader/app](https://www.aptitudemedical.com/reader/app)). If you own or can borrow an iPhone or iPad, we strongly advise using the official app to preserve warranty coverage, support, and validated operation.
-> - **Experimental personal project:** Created for personal use and shared in case others find it useful. Outcomes are **not guaranteed**, and it is **not** affiliated with or endorsed by Aptitude Medical Systems, Inc. ("Metrix" and "Aptitude Medical Systems" are trademarks of their respective owners).
-> - **No vendor firmware included:** Only open-source updater code and documentation live here; you download `metrix.ipa` directly from Apple with your own Apple ID.
-> - **No warranty & assumption of risk:** Provided **"AS IS"** without warranty under the [MIT License and Supplemental Rider](LICENSE). Using unofficial tools may void your reader's manufacturer warranty, and the author is **not** liable for any damage or loss. Realistic worst-case scenarios include permanent device failure ("bricking"), voided warranty/support, hardware or Bluetooth faults, and failed, invalid, or inaccurate test results. Not a medical device.
+> **Disclaimer and legal notice**
+>
+> The only manufacturer-supported way to update a Metrix Reader Gen 2 is Aptitude Medical Systems' official iOS app ([aptitudemedical.com/reader/app](https://www.aptitudemedical.com/reader/app)). If you own or can borrow an iPhone or iPad, use the official app to keep warranty coverage, support, and validated operation.
+>
+> This is an experimental personal project shared in case others find it useful. Outcomes are not guaranteed, and it is not affiliated with or endorsed by Aptitude Medical Systems, Inc. ("Metrix" and "Aptitude Medical Systems" are trademarks of their respective owners.)
+>
+> No vendor firmware is hosted or distributed in this repository. Only open-source updater code and documentation live here; you download `metrix.ipa` directly from Apple with your own Apple ID.
+>
+> Provided "AS IS" without warranty under the [MIT License and Supplemental Rider](LICENSE). Using unofficial tools may void your reader's manufacturer warranty, and the author is not liable for any damage or loss. Realistic worst-case scenarios include permanent device failure ("bricking"), voided warranty or support, hardware or Bluetooth faults, and failed, invalid, or inaccurate test results. Not a medical device.
 
----
+## Quick start (without an iPhone or iPad)
 
-## Quick Start (for Readers Without an iPhone/iPad)
+1. Open [the Web Updater](https://elijahr.github.io/metrix-firmware-updater/) in Google Chrome or Microsoft Edge.
+2. Follow Step 1 on the page to download `metrix.ipa` with `ipatool` and load it in your browser.
+3. Follow Steps 2 and 3 on the page to connect (USB-C data cable on desktop, or Bluetooth) and update your Gen 2 reader. Troubleshooting and reset pinhole instructions are built into the bottom of the page.
 
-1. Open **[the Web Updater](https://elijahr.github.io/metrix-firmware-updater/)** in **Google Chrome** or **Microsoft Edge**.
-2. Follow **Step 1** on the page to fetch `metrix.ipa` with `ipatool` and load it in your browser.
-3. Follow **Steps 2–3** on the page to connect (USB-C data cable on desktop, or Bluetooth) and update your Gen 2 reader. Troubleshooting and reset-pinhole instructions are built into the bottom of the page.
+## For developers
 
----
+### Build and run tests (Nim 2.2.12)
 
-## For Developers
-
-### Build & Run Tests (Nim 2.2.12)
-
-Requirements: **Nim 2.2.12** and **nimble** (standard library only; zero external Nimble dependencies).
+Requirements: Nim 2.2.12 and `nimble` (standard library only, with zero external Nimble dependencies).
 
 ```bash
 # Run native unit and protocol tests
@@ -37,9 +37,9 @@ nim js -d:release --hints:off -o:public/app.js src/main.nim
 python3 -m http.server 8080 --directory public
 ```
 
-### Real-Binary ARM Cortex-M4F Emulator
+### ARM Cortex-M4F emulator
 
-Toggle **Developer Mode** in the web updater, open the **Emulator** tab, and start the local Unicorn Engine bridge (`STM32_Application-v2.0.0-gen2.2-main.bin` in ARM Cortex-M4F emulation with live heater, SWV/LAMP waveform, PWM LED, and UART output):
+Toggle Developer Mode in the web updater, open the Emulator tab, and start the local Unicorn Engine bridge (`STM32_Application-v2.0.0-gen2.2-main.bin` with live heater, SWV/LAMP waveform, PWM LED, and UART output):
 
 ```bash
 # Extract payloads into ./payloads/ (gitignored)
@@ -52,10 +52,10 @@ uv run --with unicorn python3 scripts/e2e_unicorn_harness.py
 uv run --with unicorn python3 scripts/e2e_unicorn_harness.py --serve --port 8676
 ```
 
-### ESP32-S3 BLE Bridge Emulator (`emulator/`)
+### ESP32-S3 BLE bridge emulator (`emulator/`)
 
-[emulator/](emulator/) contains an ESP-IDF v5.3 firmware scaffold implementing GATT service `0xABF0` (`ABF1`–`ABF6`), static passkey pairing (`Metrix Reader 3456` / `123456`), `##` fragmentation, and `huart6` `ACK0x` tokens. Build and flash with `ESP-IDF v5.3.1` (`cd emulator/firmware && idf.py set-target esp32s3 && idf.py build flash monitor`) or use the browser flasher deployed under `/emulator/` on GitHub Pages.
+The [emulator/](emulator/) directory contains an ESP-IDF v5.3 firmware scaffold implementing GATT service `0xABF0` (`ABF1`..`ABF6`), static passkey pairing (`Metrix Reader 3456` / `123456`), `##` fragmentation, and `huart6` `ACK0x` tokens. Build and flash with ESP-IDF v5.3.1 (`cd emulator/firmware && idf.py set-target esp32s3 && idf.py build flash monitor`), or use the browser flasher deployed under `/emulator/` on GitHub Pages.
 
-### Interoperability & Recovery Notes
+### Protocol and recovery notes
 
 See [docs/PROTOCOL_AND_RECOVERY.md](docs/PROTOCOL_AND_RECOVERY.md) for informal hardware slot notes, protocol observations, and recovery procedures.

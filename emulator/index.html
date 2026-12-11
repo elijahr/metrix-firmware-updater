@@ -78,21 +78,19 @@
 </head>
 <body>
   <main>
-    <h1>Metrix Reader Emulator — ESP32-S3 Flasher</h1>
+    <h1>Metrix Reader Emulator: ESP32-S3 Flasher</h1>
     <p class="sub">
-      Flashes the Tier-2 ESP32-S3 reader-emulator firmware over Web Serial.
+      Flashes the ESP32-S3 reader emulator firmware over Web Serial.
       <a href="../">&larr; Back to Firmware Updater</a>
     </p>
 
     <div class="banner">
-      <strong>Platform Requirement (Chromium Only):</strong>
-      Web Serial works only on desktop <strong>Chrome or Edge</strong> over
-      <strong>HTTPS or localhost</strong> with a button click gesture.
-      Safari, iOS/iPadOS browsers, and Firefox are not supported.
+      <strong>Chrome or Edge required:</strong>
+      Web Serial only works on desktop Chrome or Edge over HTTPS or localhost. Safari, iOS/iPadOS browsers, and Firefox do not support it.
     </div>
 
     <section class="card">
-      <h2>ESP32-S3 Flash Images &amp; Offsets</h2>
+      <h2>ESP32-S3 flash images and offsets</h2>
       <table>
         <thead>
           <tr><th>Offset</th><th>Image</th><th>Source</th></tr>
@@ -110,7 +108,7 @@
     </section>
 
     <section class="card">
-      <h2>Optional Local Binary Overrides</h2>
+      <h2>Optional local binary overrides</h2>
       <div class="row">
         <label>Bootloader: <input id="ov-bootloader" type="file" accept=".bin"></label>
       </div>
@@ -121,7 +119,7 @@
         <label>App (<code>metrix_emulator.bin</code>): <input id="ov-app" type="file" accept=".bin"></label>
       </div>
       <div class="row">
-        <button id="btn-flash-emu" type="button">Connect &amp; Flash Emulator</button>
+        <button id="btn-flash-emu" type="button">Connect and Flash Emulator</button>
         <span id="emu-status">Idle</span>
       </div>
       <pre id="serial-log"></pre>
