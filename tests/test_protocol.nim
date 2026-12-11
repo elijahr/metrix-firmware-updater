@@ -103,3 +103,22 @@ suite "Stm32Protocol":
     check v["mcu_firmware_version"].getStr == "v1.0.1"
     check v["chip_config_version"].getStr == "v1.0.1"
     check v["assay_manager_version"].getStr == "v1.0.1"
+  test "version reassembles chunk-split CMD17* without falling back to CMD10*":
+    let t = PushTransport(writes: @[])
+    var sent: seq[string] = @[]
+    var p = newStm32Protocol(t, initSppCodec())
+    waitFor p.start()
+    t.onWrite = proc(uuid, s: string) =
+      sent.add(s)
+      if s == "CMD17*":
+        t.push("^R000")
+        t.push("000B001234/v2.0.0/2.2.0/v2.0.0-gen2.2/v2.0.0-gen2.2/^")
+        t.push("...\r\n")
+        t.push("ACK01")
+    let v = waitFor p.version(500)
+    check v["reader_sn"].getStr == "R000000B001234"
+    check v["mcu_firmware_version"].getStr == "v2.0.0"
+    check v["chip_config_version"].getStr == "v2.0.0-gen2.2"
+    check v["assay_manager_version"].getStr == "v2.0.0-gen2.2"
+    check "CMD17*" in sent
+    check "CMD10*" notin sent

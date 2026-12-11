@@ -672,7 +672,7 @@ proc attachDisconnectHandler(app: UiApp) =
     renderTelemetry(cap)
     appendLog(if cap.isUsbMode: "[USB] Disconnected" else: "[BLE] Disconnected"))
 
-proc probeDeviceInfo(app: UiApp) {.async.} =
+proc probeDeviceInfo(app: UiApp; versionTimeoutMs: int = 8000) {.async.} =
   if not app.isConnected or app.active == nil:
     raise newException(TransportError, "Not connected. Please connect your reader in Step 2 first.")
   let proto = newStm32Protocol(app.active, initSppCodec())
@@ -681,7 +681,7 @@ proc probeDeviceInfo(app: UiApp) {.async.} =
   await proto.flushRx()
   if app.isUsbMode:
     await proto.enableDebugMode()
-  let v = await proto.version(8000)
+  let v = await proto.version(versionTimeoutMs)
   var espV = ""
   if not app.isUsbMode:
     try:
@@ -760,42 +760,51 @@ proc handleConnectBle(app: UiApp) {.async.} =
     appendLog("[BLE] Opening browser device chooser...")
     await app.ble.requestDevice()
     appendLog("[BLE] Connecting GATT + discovering 0xABF0 characteristics...")
-    await app.ble.connect()
-    app.active = app.ble
-    app.backend = sbNone
-    app.isUsbMode = false
-    app.isConnected = true
-    app.updateEmulatorGroup()
-    app.attachDisconnectHandler()
     let name = app.ble.deviceName()
-    let wr = app.ble.supportsWriteResponse(Abf1)
-    setText("conn-status", "BLE: " & (if name.len > 0: name else: "Metrix Reader"))
-    setStatusLine("device-info", "Connected via Bluetooth (" & (if name.len > 0: name else: "Metrix Reader") & ")", "ok")
-    showWizardStep(app, app.wizStep)
-    appendLog("[BLE] Connected to " & (if name.len > 0: name else: "Metrix Reader") &
-              " (ABF1 withResponse=" & $wr & ")")
-    var probeOk = false
-    try:
-      await app.probeDeviceInfo()
-      probeOk = app.isConnected
-    except CatchableError as e:
-      appendLog("[WARN] Initial probe interrupted (" & e.msg & ")")
-
-    if not probeOk or not app.isConnected:
-      appendLog("[BLE] Connection dropped during pairing — reconnecting to bonded reader...")
-      setStatusLine("device-info", "Finishing Bluetooth pairing — reconnecting...", "")
-      await sleepMs(1000)
-      await app.ble.connect()
+    let dispName = if name.len > 0: name else: "Metrix Reader"
+    proc markBleConnected(infoMsg, infoKind: string) =
       app.active = app.ble
       app.backend = sbNone
       app.isUsbMode = false
       app.isConnected = true
       app.updateEmulatorGroup()
       app.attachDisconnectHandler()
-      setText("conn-status", "BLE: " & (if name.len > 0: name else: "Metrix Reader"))
-      setStatusLine("device-info", "Connected via Bluetooth (" & (if name.len > 0: name else: "Metrix Reader") & ")", "ok")
+      setText("conn-status", "BLE: " & dispName)
+      setStatusLine("device-info", infoMsg, infoKind)
       showWizardStep(app, app.wizStep)
-      await app.probeDeviceInfo()
+
+    await app.ble.connect()
+    let wr = app.ble.supportsWriteResponse(Abf1)
+    markBleConnected(
+      "Connected — waiting for reader (if asked for a Bluetooth PIN, enter the last 6 digits of the serial number)...",
+      "")
+    appendLog("[BLE] Connected to " & dispName & " (ABF1 withResponse=" & $wr & ")")
+
+    var probeOk = false
+    try:
+      await app.probeDeviceInfo(versionTimeoutMs = 45000)
+      probeOk = app.isConnected
+    except CatchableError as e:
+      appendLog("[WARN] Initial probe interrupted (" & e.msg & ")")
+
+    if not probeOk or not app.isConnected:
+      for attempt in 1 .. 2:
+        appendLog("[BLE] Connection dropped during pairing — reconnecting (attempt " & $attempt & "/2)...")
+        setStatusLine("device-info", "Finishing Bluetooth pairing — reconnecting...", "")
+        await sleepMs(1500)
+        try:
+          await app.ble.connect()
+          markBleConnected("Connected via Bluetooth (" & dispName & ")", "ok")
+          await app.probeDeviceInfo(versionTimeoutMs = 20000)
+          if app.isConnected:
+            probeOk = true
+            break
+        except CatchableError as e:
+          appendLog("[WARN] Reconnect attempt " & $attempt & "/2 failed (" & e.msg & ")")
+
+    if not app.isConnected:
+      raise newException(TransportError,
+        "Bluetooth disconnected after pairing — click Connect with Bluetooth again (it is now paired and should connect immediately).")
   except CatchableError as e:
     app.isConnected = false
     setText("conn-status", "Disconnected")

@@ -76,8 +76,9 @@ proc expectReply*(p: Stm32Protocol; substrings: seq[string]; timeoutMs: int;
           return matched
       inc i
     if p.accum.len > 0:
+      let joined = p.accum.replace("\r", "").replace("\n", "")
       for sub in substrings:
-        if p.accum.contains(sub):
+        if p.accum.contains(sub) or joined.contains(sub):
           classifyError(p.accum, allowUnknown)
           p.buf.setLen(0)
           return toBytes(p.accum)
@@ -126,7 +127,7 @@ proc parseVersionReport*(raw: string): JsonNode =
   if c1 >= 0:
     let c2 = raw.find('^', c1 + 1)
     if c2 > c1:
-      let inner = raw[c1 + 1 ..< c2]
+      let inner = raw[c1 + 1 ..< c2].replace("\r", "").replace("\n", "")
       let parts = inner.split('/')
       if parts.len >= 5:
         result["reader_sn"] = %parts[0].strip()
@@ -159,7 +160,7 @@ proc version*(p: Stm32Protocol; timeoutMs = 15000): Future[JsonNode] {.async.} =
   p.clearBuffer()
   await p.sendCommand(CmdAppVersion)         # CMD17
   let msg = await p.expectReply(
-    @["mcu_firmware_version", "^", "MCU Firmware Version:", MatchUnknownCmd, AckUnknown],
+    @["mcu_firmware_version", "^...", "MCU Firmware Version:", MatchUnknownCmd, AckUnknown],
     timeoutMs, allowUnknown = true)
   let s = asStr(msg)
   let combined = if p.accum.len >= s.len: p.accum else: s

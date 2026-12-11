@@ -69,6 +69,7 @@ jobs:
           path: _site/emulator/flash
       - run: |
           cp .nojekyll _site/.nojekyll
+          sed -i "s|src=\"app.js\"|src=\"app.js?v=${GITHUB_SHA:0:8}\"|g" _site/index.html
           mkdir -p _site/emulator/flash
           cp emulator/index.html emulator/esptool-flasher.js _site/emulator/
           if find _site/emulator/flash -mindepth 2 -name '*.bin' | grep -q .; then
