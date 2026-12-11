@@ -90,9 +90,6 @@ Your reader downloads main firmware into a separate staging bank first, so an in
 **Does the reader have a reset button?**
 Yes. There is a **small reset pinhole right next to the USB-C port**. Remove any cartridge, keep the reader plugged into power, and tap inside the pinhole once with a paperclip or SIM tool (or unplug the USB-C power cable for 5–10 seconds and plug it back in), then wait for the center light to turn steady white.
 
-**Brave says "Web Bluetooth API globally disabled"**
-Brave turns off Web Bluetooth by default. Open `brave://flags`, search for **Web Bluetooth API**, set it to **Enabled**, and click **Relaunch** (or open this page in Chrome or Edge).
-
 **My computer does not show a USB device**
 Many USB-C charging cables only carry power wires. Try a different USB-C cable that supports data transfer. On macOS/Windows/Linux, the reader's CH340 USB chip usually works with built-in drivers; if needed, check that your cable is plugged directly into your computer.
 
