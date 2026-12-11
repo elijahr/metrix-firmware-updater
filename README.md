@@ -18,7 +18,7 @@ Update your Metrix Reader Gen 2 from macOS, Windows, Linux, ChromeOS, or Android
 
 You need four things:
 
-1. **Google Chrome or Microsoft Edge** (Safari, Firefox, and iPhone/iPad browsers cannot talk to USB or Bluetooth devices from web pages).
+1. **Google Chrome or Microsoft Edge** (Safari, Firefox, and iPhone/iPad browsers cannot talk to USB or Bluetooth devices from web pages; in Brave, open `brave://flags`, enable **Web Bluetooth API**, and relaunch).
    - **Desktop (Mac, Windows, Linux, ChromeOS):** Chrome or Edge supports both USB-C and Bluetooth.
    - **Android:** Chrome supports Bluetooth.
 2. **A connection method:**
@@ -77,7 +77,10 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
 Your reader downloads main firmware into a separate staging bank first, so an interrupted update will **not** overwrite your working firmware. Unplug power for 5 seconds, plug it back in, and retry using a USB-C data cable.
 
 **Bluetooth asks for a PIN or keeps disconnecting**
-Enter the **last 6 digits** of the serial number on the bottom of your reader. If your computer or phone fails right after selecting the device, open your system Bluetooth settings, **Forget / Remove** `Metrix Reader`, and connect again from the web page.
+Enter the **last 6 digits** of the serial number on the bottom of your reader. On macOS, the first connection may drop right as you enter the PIN and reconnect once paired; if it stays disconnected, click **Connect with Bluetooth** again (or open system Bluetooth settings, **Forget / Remove** `Metrix Reader`, and pair fresh).
+
+**Brave says "Web Bluetooth API globally disabled"**
+Brave turns off Web Bluetooth by default. Open `brave://flags`, search for **Web Bluetooth API**, set it to **Enabled**, and click **Relaunch** (or open this page in Chrome or Edge).
 
 **My computer does not show a USB device**
 Many USB-C charging cables only carry power wires. Try a different USB-C cable that supports data transfer. On macOS/Windows/Linux, the reader's CH340 USB chip usually works with built-in drivers; if needed, check that your cable is plugged directly into your computer.

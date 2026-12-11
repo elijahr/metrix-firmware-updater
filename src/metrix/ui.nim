@@ -665,6 +665,9 @@ proc attachDisconnectHandler(app: UiApp) =
     setReaderInfo("—", "—", "—", "—", "—", "—", "—")
     setStatusLine("post-update-version", "", "")
     setStatusLine("emu-connect-status", "", "")
+    setStatusLine("device-info",
+      if cap.isUsbMode: "USB-C disconnected — reconnect to continue."
+      else: "Bluetooth disconnected — click Connect with Bluetooth to reconnect.", "err")
     showWizardStep(cap, cap.wizStep)
     renderTelemetry(cap)
     appendLog(if cap.isUsbMode: "[USB] Disconnected" else: "[BLE] Disconnected"))
@@ -771,14 +774,33 @@ proc handleConnectBle(app: UiApp) {.async.} =
     showWizardStep(app, app.wizStep)
     appendLog("[BLE] Connected to " & (if name.len > 0: name else: "Metrix Reader") &
               " (ABF1 withResponse=" & $wr & ")")
+    var probeOk = false
     try:
       await app.probeDeviceInfo()
+      probeOk = app.isConnected
     except CatchableError as e:
-      appendLog("[WARN] Auto-probe skipped: " & e.msg)
+      appendLog("[WARN] Initial probe interrupted (" & e.msg & ")")
+
+    if not probeOk or not app.isConnected:
+      appendLog("[BLE] Connection dropped during pairing — reconnecting to bonded reader...")
+      setStatusLine("device-info", "Finishing Bluetooth pairing — reconnecting...", "")
+      await sleepMs(1000)
+      await app.ble.connect()
+      app.active = app.ble
+      app.backend = sbNone
+      app.isUsbMode = false
+      app.isConnected = true
+      app.updateEmulatorGroup()
+      app.attachDisconnectHandler()
+      setText("conn-status", "BLE: " & (if name.len > 0: name else: "Metrix Reader"))
+      setStatusLine("device-info", "Connected via Bluetooth (" & (if name.len > 0: name else: "Metrix Reader") & ")", "ok")
+      showWizardStep(app, app.wizStep)
+      await app.probeDeviceInfo()
   except CatchableError as e:
     app.isConnected = false
     setText("conn-status", "Disconnected")
     setStatusLine("device-info", e.msg, "err")
+    showWizardStep(app, app.wizStep)
     setText("run-error", "[Error] " & e.msg)
     appendLog("[ERROR] " & e.msg)
   finally:

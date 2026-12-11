@@ -814,6 +814,10 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
             Enter the <strong>last 6 digits</strong> of the serial number printed on the bottom label of your reader (for example, <code>R000000B001234</code> uses <code>001234</code>). If Windows/Mac cached an old failed pairing, remove/forget <code>Metrix Reader</code> in OS Bluetooth settings and reconnect.
           </p>
           <p>
+            <strong>Brave says &ldquo;Web Bluetooth API globally disabled&rdquo;:</strong>
+            Brave turns off Web Bluetooth by default. Open <code>brave://flags</code>, set <strong>Web Bluetooth API</strong> to <strong>Enabled</strong>, and click <strong>Relaunch</strong> (or use Chrome or Edge).
+          </p>
+          <p>
             <strong>Reader light stays dark after finishing?</strong>
             Unplug power for 2&ndash;5 seconds and reconnect so older <code>v1.0.1</code> bootloaders finish switching to the new bank, then wait for the center light to turn solid white. If a reader fails to respond to cartridges because station lock (<code>CMD97*</code>) was toggled on manually in Developer Mode, power-cycling clears it back to standby.
           </p>
