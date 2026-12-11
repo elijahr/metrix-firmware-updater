@@ -1,6 +1,6 @@
 # Metrix Reader Gen 2 — Protocol Architecture, Firmware Slots, and Recovery Reference
 
-> This document records empirical findings obtained from static disassembly + Unicorn ARM Cortex-M4F emulation of `STM32_Application-v2.0.0-gen2.2-main.bin`, static RE of `esp32_ble_ota-v1.0.6.bin`, and read-only serial/BLE observation of a live unit (PCBA `801-00009_RevA`, MCU `v1.0.1`).
+> **Note:** This document records informal interoperability observations and recovery notes for the Metrix Reader Gen 2. It is not an official or authoritative technical manual, may contain inaccuracies or become outdated with future hardware or firmware revisions, and is provided for informational reference only.
 
 ---
 
@@ -77,19 +77,19 @@ Apple FairPlay DRM inside the vendor iOS app (`com.aptitudemedical.metrix-reader
   brew install ipatool   # or download from https://github.com/majd/ipatool/releases
   ipatool auth login
   ipatool search "Metrix" --platform iphone
-  ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-reader-firmware-updater -o app.ipa
+  ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-reader-firmware-updater -o metrix.ipa
   ```
 - **Split the 4 firmware files out of the `.ipa`:**
   - Automated script (downloads or reads a local `.ipa` and validates exact byte counts):
     ```bash
-    bash scripts/fetch_payloads.sh app.ipa
+    bash scripts/fetch_payloads.sh metrix.ipa
     ```
   - Direct `unzip`:
     ```bash
     mkdir -p payloads
-    unzip -j app.ipa "Payload/MetrixReaderFirmwareUpdater.app/*.bin" -d payloads/
+    unzip -j metrix.ipa "Payload/MetrixReaderFirmwareUpdater.app/*.bin" -d payloads/
     ```
-  - Manual GUI: rename `app.ipa` to `app.zip`, extract, open `Payload/MetrixReaderFirmwareUpdater.app` (on macOS Finder: right-click → **Show Package Contents**), and copy the four payloads below (ignoring the 23-byte `META-INF/com.apple.FixedZipMetadata.bin`).
+  - Manual GUI: rename `metrix.ipa` to `metrix.zip`, extract, open `Payload/MetrixReaderFirmwareUpdater.app` (on macOS Finder: right-click → **Show Package Contents**), and copy the four payloads below (ignoring the 23-byte `META-INF/com.apple.FixedZipMetadata.bin`).
 
 | File inside `Payload/MetrixReaderFirmwareUpdater.app/` | Command / Flash Target | Size | Verified SHA-256 |
 |---|---|---|---|
@@ -192,7 +192,7 @@ On boot, the STM32 (`0x0801c4c8`) sends `{"s":1}*` followed by the `Reader - SN`
 - **`D7` (`0x4200d780`):** On `ABF5 = 0x03`, `esp_ota_end()` validation failures are logged only over UART and the ESP32 still calls `esp_restart()`, returning to the previous healthy OTA slot if rollback is enabled.
 - **Dropped `0x03` (`EspOtaEnd`) on `ABF5` (`OSLOG [0x0e0470]`):** Because `ABF5` uses `Write-Without-Response`, writing `0x03` immediately after streaming `ABF6` can drop the control byte. Following the vendor iOS app (`[0x0e0470]` + `3.0`s timer at `0x0f0b88`), [sequencers.nim](../src/metrix/sequencers.nim) waits 3 s for disconnect after `0x03` and re-sends `0x03` up to 3 attempts.
 
-### 3.4 Vendor iOS App (`app.ipa`) Mach-O & Legacy Stack (`Rev B 老栈`) Findings
+### 3.4 Vendor iOS App (`metrix.ipa`) Mach-O & Legacy Stack (`Rev B 老栈`) Findings
 
 Although FairPlay (`LC_ENCRYPTION_INFO_64`) encrypts file offsets `0x004000..0x0E0000` of `MetrixReaderFirmwareUpdater`, offsets `0x0E0000..0x119670` (`235,120` B) are unencrypted:
 - **`__LINKEDIT` symbols (`934` total):** Imports only `CryptoKit.SHA256` (to check bundled `.bin` digests) and `CoreBluetooth` — **zero** wire encryption, signing, HMAC, or network calls.

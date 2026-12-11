@@ -55,7 +55,7 @@ BOOT_FLAG_ADDR = 0x0800F800
 
 
 def load_payloads():
-    """Load vendor binaries from ./payloads/*.bin or local app.ipa/metrix.ipa."""
+    """Load vendor binaries from ./payloads/*.bin or local metrix.ipa."""
     if os.path.isdir("payloads"):
         apps = sorted(glob.glob("payloads/STM32_Application-*.bin"))
         assays = sorted(glob.glob("payloads/STM32_Config_Assay-*.bin"))
@@ -69,7 +69,7 @@ def load_payloads():
                 chip_bin = f.read()
             return app_bin, assay_bin, chip_bin
 
-    for ipa_path in ("app.ipa", "metrix.ipa"):
+    for ipa_path in ("metrix.ipa", "app.ipa"):
         if os.path.isfile(ipa_path):
             with zipfile.ZipFile(ipa_path) as z:
                 app_bin = z.read(
@@ -84,7 +84,7 @@ def load_payloads():
                 return app_bin, assay_bin, chip_bin
 
     raise FileNotFoundError(
-        "No vendor payloads found in ./payloads/*.bin or app.ipa/metrix.ipa"
+        "No vendor payloads found in ./payloads/*.bin or metrix.ipa"
     )
 
 

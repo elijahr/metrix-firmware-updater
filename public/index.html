@@ -699,10 +699,9 @@
 
       <div class="notice" style="background:var(--surface); border-left:4px solid var(--accent);" role="note">
         <strong>Official iOS app recommended:</strong>
-        The only manufacturer-supported and recommended way to update a Metrix Reader Gen 2 is Aptitude Medical Systems&rsquo; official iOS app
+        The only manufacturer-supported way to update a Metrix Reader Gen 2 is Aptitude Medical Systems&rsquo; official iOS app
         (<a href="https://www.aptitudemedical.com/reader/app" target="_blank" rel="noopener">official update instructions</a>).
-        If you own or can borrow an iPhone or iPad, we strongly advise using the official app to preserve manufacturer support, warranty coverage, and validated device operation.
-        This experimental tool was created for personal use and is shared in case others find it useful. No warranty is provided and outcomes are not guaranteed&mdash;you assume all risk, including the possibility of rendering your reader unusable or voiding its warranty.
+        If you own or can borrow an iPhone or iPad, we strongly advise using it to preserve warranty coverage and support. This experimental personal tool carries no warranty or guaranteed outcome.
       </div>
 
       <nav class="wizard-tabs" aria-label="Update steps">
@@ -755,8 +754,8 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
 
       <!-- STEP 2: CONNECT READER -->
       <section id="wiz-step-2" class="wizard-panel" aria-labelledby="tab-step-2" hidden>
-        <h2>Connect your Metrix Reader Gen 2</h2>
-        <p class="lead">Check the bottom label for <strong>Generation 2</strong> (<code>FCC: 2AC7Z-ESPS3WROOM1</code> / serial starting with <code>R2</code>) and remove any test cartridge first, then choose how to connect.</p>
+        <h2>Connect your reader</h2>
+        <p class="lead">Remove any test cartridge from the reader first, then choose how to connect.</p>
 
         <div class="actions">
           <button id="btn-connect-usb" type="button" class="primary">Connect with USB-C Cable (Recommended)</button>
@@ -1142,10 +1141,7 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
       </div><!-- /#view-emulator -->
     </main>
     <footer class="hint" style="margin-top:28px; padding-top:14px; border-top:1px solid var(--border); font-size:0.8rem; line-height:1.5;">
-      <strong>Disclaimer:</strong> Experimental open-source tool created for personal use and shared with the community; not associated with, affiliated with, or endorsed by Aptitude Medical Systems, Inc.
-      No proprietary firmware is hosted or distributed by this site; you must supply official firmware from the vendor.
-      Provided &ldquo;AS IS&rdquo; under the <a href="https://github.com/elijahr/metrix-firmware-updater/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a> with no warranty&mdash;use at your own risk. Using unofficial software may void your device&rsquo;s warranty; the author is not responsible if a reader malfunctions, breaks, or produces invalid results. Not a medical device.
-      &middot; <a href="https://github.com/elijahr/metrix-firmware-updater" target="_blank" rel="noopener">Source on GitHub</a>
+      Unofficial open-source project &middot; Not affiliated with Aptitude Medical Systems, Inc. &middot; No vendor firmware hosted &middot; Provided &ldquo;AS IS&rdquo; with no warranty under the <a href="https://github.com/elijahr/metrix-firmware-updater/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a> &middot; <a href="https://github.com/elijahr/metrix-firmware-updater" target="_blank" rel="noopener">Source on GitHub</a>
     </footer>
   </div>
 

@@ -17,10 +17,10 @@ Modes:
   1. Download via ipatool (default when no IPA path is given):
        bash scripts/fetch_payloads.sh
   2. Split an already-downloaded .ipa file (no ipatool required):
-       bash scripts/fetch_payloads.sh app.ipa
+       bash scripts/fetch_payloads.sh metrix.ipa
      Or extract manually with one command:
        mkdir -p ${OUT_DIR}
-       unzip -j app.ipa "Payload/MetrixReaderFirmwareUpdater.app/*.bin" -d ${OUT_DIR}/
+       unzip -j metrix.ipa "Payload/MetrixReaderFirmwareUpdater.app/*.bin" -d ${OUT_DIR}/
 
 Bundle ID:
   ${BUNDLE_ID}
