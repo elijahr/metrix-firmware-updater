@@ -16,7 +16,10 @@ var navigator {.importc, nodecl.}: JsObject
 
 proc jsHasBluetooth(): bool {.importjs: "Boolean(typeof navigator !== 'undefined' && navigator.bluetooth)".}
 proc jsRequestDevice(bt: JsObject; opts: JsObject): Future[JsObject] {.importjs: "#.requestDevice(#)".}
-proc jsGattConnect(d: JsObject): Future[JsObject] {.importjs: "#.gatt.connect()".}
+proc jsGattConnectTimed(d: JsObject; ms: int): Future[JsObject] {.importjs:
+  "(function(d, ms){ var t; return Promise.race([d.gatt.connect(), new Promise(function(_, rej){ t = setTimeout(function(){ try { if (d && d.gatt) d.gatt.disconnect(); } catch(e) {} rej(new Error('GATT connect timed out after ' + Math.round(ms/1000) + 's')); }, ms); })]).finally(function(){ clearTimeout(t); }); })(#, #)".}
+proc jsWithTimeout[T](p: Future[T]; ms: int; label: cstring): Future[T] {.importjs:
+  "(function(p, ms, lbl){ var t; return Promise.race([p, new Promise(function(_, rej){ t = setTimeout(function(){ rej(new Error(lbl + ' timed out after ' + Math.round(ms/1000) + 's')); }, ms); })]).finally(function(){ clearTimeout(t); }); })(#, #, #)".}
 proc jsGattDisconnect(d: JsObject) {.importjs: "(function(d){ if (d && d.gatt && d.gatt.connected) d.gatt.disconnect(); })(#)".}
 proc jsGetPrimaryService(s: JsObject; u: cstring): Future[JsObject] {.importjs: "#.getPrimaryService(#)".}
 proc jsGetChar(s: JsObject; u: cstring): Future[JsObject] {.importjs: "#.getCharacteristic(#)".}
@@ -77,13 +80,13 @@ proc doConnect(t: WebBleTransport): Future[void] {.async.} =
   try:
     t.chars = newJsObject()
     t.notifyAttached = initTable[string, bool]()
-    let srv = await jsGattConnect(t.device)
-    t.service = await jsGetPrimaryService(srv, Abf0.cstring)
+    let srv = await jsGattConnectTimed(t.device, 8000)
+    t.service = await jsWithTimeout(jsGetPrimaryService(srv, Abf0.cstring), 8000, "getPrimaryService".cstring)
     for u in [Abf1, Abf2, Abf3]:
-      t.chars[u.cstring] = await jsGetChar(t.service, u.cstring)
+      t.chars[u.cstring] = await jsWithTimeout(jsGetChar(t.service, u.cstring), 8000, "getCharacteristic".cstring)
     for u in [Abf4, Abf5, Abf6]:
       try:
-        t.chars[u.cstring] = await jsGetChar(t.service, u.cstring)
+        t.chars[u.cstring] = await jsWithTimeout(jsGetChar(t.service, u.cstring), 8000, "getCharacteristic".cstring)
       except:
         discard
   except:
@@ -114,7 +117,7 @@ proc doStartNotify(t: WebBleTransport; uuid: cstring; cb: NotifyCb): Future[void
   t.notifyCbs[key] = cb
   if not t.notifyAttached.getOrDefault(key, false):
     try:
-      discard await jsStartNotifications(ch)
+      discard await jsWithTimeout(jsStartNotifications(ch), 8000, "startNotifications".cstring)
       let self = t
       jsAddEventListener(ch, "characteristicvaluechanged".cstring, proc(ev: JsObject) =
         let handler = self.notifyCbs.getOrDefault(key, nil)

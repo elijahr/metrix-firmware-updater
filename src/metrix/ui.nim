@@ -895,23 +895,21 @@ proc handleConnectBle(app: UiApp) {.async.} =
       appendLog("[WARN] Initial probe interrupted (" & e.msg & ")")
 
     if not probeOk or not app.isConnected:
-      for attempt in 1 .. 2:
-        appendLog("[BLE] Connection dropped during pairing — reconnecting (attempt " & $attempt & "/2)...")
-        setStatusLine("device-info", "Finishing Bluetooth pairing — reconnecting...", "")
-        await sleepMs(1500)
-        try:
-          await app.ble.connect()
-          markBleConnected("Reconnected — reading current firmware versions...", "")
-          await app.probeDeviceInfo(versionTimeoutMs = 20000)
-          if app.isConnected and app.lastMcu.len > 0:
-            probeOk = true
-            break
-        except CatchableError as e:
-          appendLog("[WARN] Reconnect attempt " & $attempt & "/2 failed (" & e.msg & ")")
+      appendLog("[BLE] Connection dropped during pairing — reconnecting (attempt 1/1)...")
+      setStatusLine("device-info", "Finishing Bluetooth pairing — reconnecting...", "")
+      await sleepMs(1500)
+      try:
+        await app.ble.connect()
+        markBleConnected("Reconnected — reading current firmware versions...", "")
+        await app.probeDeviceInfo(versionTimeoutMs = 20000)
+        if app.isConnected and app.lastMcu.len > 0:
+          probeOk = true
+      except CatchableError as e:
+        appendLog("[WARN] Reconnect attempt 1/1 failed (" & e.msg & ")")
 
     if not app.isConnected or app.lastMcu.len == 0:
       raise newException(TransportError,
-        "Bluetooth disconnected after pairing — click Connect with Bluetooth again (or tap the reset pinhole once if it won't reconnect).")
+        "Bluetooth disconnected after pairing — click Connect with Bluetooth again, forget the reader in OS Bluetooth settings if it keeps disconnecting, or use USB-C.")
   except CatchableError as e:
     app.isConnected = false
     app.lastMcu = ""
