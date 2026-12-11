@@ -5,9 +5,12 @@
 Update your Metrix Reader Gen 2 from macOS, Windows, Linux, ChromeOS, or Android using Google Chrome or Microsoft Edge. Everything runs locally inside your browser—nothing leaves your computer or phone.
 
 > **Disclaimer & Legal Notice**
-> - **Unofficial & unaffiliated:** This is an independent, community-maintained open-source project. It is **not** affiliated with, endorsed by, sponsored by, or supported by Aptitude Medical Systems, Inc. "Metrix" and "Aptitude Medical Systems" are trademarks of their respective owners and are used solely to identify compatible hardware.
+> - **Experimental personal project:** This software is an experimental project created for personal use and shared with the community in case others find it useful.
+> - **Not associated with Aptitude:** This independent project is **not** associated with, affiliated with, endorsed by, sponsored by, or supported by Aptitude Medical Systems, Inc. "Metrix" and "Aptitude Medical Systems" are trademarks of their respective owners and are used solely to identify compatible hardware.
 > - **No vendor firmware included:** This repository and its web page contain **only** open-source updater code and documentation. No proprietary firmware files or vendor apps are hosted or distributed here. You download the official firmware package directly from Apple using your own Apple ID.
-> - **Use at your own risk / No warranty / Not a medical device:** This software is provided **"AS IS"** under the [MIT License](LICENSE), without warranty of any kind. Updating device firmware carries risk (including making a reader unusable) and may void manufacturer warranties. This tool does not perform diagnostic tests or provide medical advice.
+> - **No warranty & may void your device warranty:** This software is provided **"AS IS"** with **no warranty of any kind**, express or implied, under the [MIT License and Supplemental Rider](LICENSE). Using this unofficial tool **may void your reader's manufacturer warranty**.
+> - **Use at your own risk / No liability:** By using this tool, you accept all risk. The author and contributors are **not responsible or liable** if your reader malfunctions, breaks or becomes permanently unusable, fails to run tests, produces invalid or inaccurate test results, or causes any other damage or loss.
+> - **Not a medical device:** This project has not been reviewed or cleared by any regulatory agency, does not perform diagnostic tests, and does not provide medical advice.
 
 ---
 

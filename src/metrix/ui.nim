@@ -639,6 +639,11 @@ proc updateOptionWarnings() =
   if chkRelock != nil and warnRelock != nil:
     jsSetDisplay(warnRelock, (if jsIsChecked(chkRelock): "block" else: "none").cstring)
 
+proc syncDisclaimerGate() =
+  let agreed = jsIsChecked(byId("chk-agree-disclaimer"))
+  jsSetDisabled(byId("btn-flash"), not agreed)
+  jsSetDisabled(byId("btn-flash-dev"), not agreed)
+
 proc setDevMode(app: UiApp; on: bool) =
   app.devMode = on
   jsBodyClass("dev-mode".cstring, on)
@@ -883,6 +888,9 @@ proc handleFlash(app: UiApp) {.async.} =
   jsSetDisabled(flashBtn, true)
   jsSetDisabled(devFlashBtn, true)
   try:
+    if not jsIsChecked(byId("chk-agree-disclaimer")):
+      raise newException(UpdaterError,
+        "You must read and agree to the disclaimer before starting a firmware update.")
     let appPayload = await app.validateInputOrSynth("file-app", pkStm32App, app.synthApp)
     let assay = await app.validateInputOrSynth("file-assay", pkStm32AssayConfig, app.synthAssay)
     let chip = await app.validateInputOrSynth("file-chip", pkStm32ChipConfig, app.synthChip)
@@ -1033,8 +1041,7 @@ proc handleFlash(app: UiApp) {.async.} =
     if app.active != nil:
       app.attachDisconnectHandler()
     renderTelemetry(app)
-    jsSetDisabled(flashBtn, false)
-    jsSetDisabled(devFlashBtn, false)
+    syncDisclaimerGate()
 
 proc readCartConfig(): tuple[sid: int, posSet: set[0..3], posArr: seq[int],
                              ffdOk, htrOk, peakOk, aduOk, remAfter: bool] =
@@ -1459,6 +1466,10 @@ proc startUi*(t: WebBleTransport) =
   if byId("chk-relock") != nil:
     byId("chk-relock").addEventListener("change".cstring, proc(ev: Event) =
       updateOptionWarnings())
+  if byId("chk-agree-disclaimer") != nil:
+    byId("chk-agree-disclaimer").addEventListener("change".cstring, proc(ev: Event) =
+      syncDisclaimerGate())
+  syncDisclaimerGate()
   if byId("sim-cartridge") != nil:
     byId("sim-cartridge").addEventListener("change".cstring, proc(ev: Event) =
       app.updateCartridgeVisual())

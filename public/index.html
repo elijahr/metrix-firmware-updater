@@ -753,8 +753,19 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
           Load your firmware file in Step 1 and connect your reader in Step 2, then click Start Update.
         </p>
 
+        <div id="flash-disclaimer" class="notice warn" role="note" style="display:block;">
+          <strong>Important Notice &amp; Risk Acknowledgment:</strong>
+          This updater is an unofficial, experimental project created for personal use and shared with the community. It is <strong>not</strong> associated with, affiliated with, endorsed by, or supported by Aptitude Medical Systems, Inc., and no vendor firmware is supplied or hosted by this site.
+          This tool is provided <strong>&ldquo;AS IS&rdquo; with no warranty of any kind</strong>; using it <strong>may void your reader&rsquo;s manufacturer warranty</strong>.
+          You accept full risk and agree that the author and contributors are <strong>not responsible or liable</strong> if your reader malfunctions, breaks or becomes permanently unusable, fails to operate, or produces invalid or inaccurate test results. Not a medical device.
+          <label style="display:flex; align-items:flex-start; gap:8px; margin-top:10px; font-weight:600; cursor:pointer;">
+            <input id="chk-agree-disclaimer" type="checkbox" style="margin-top:3px; flex-shrink:0;">
+            <span>I understand and agree that this is an unofficial, experimental tool provided with no warranty, that using it may void my device&rsquo;s warranty, and that I accept full responsibility if my reader malfunctions, breaks, or produces invalid or inaccurate results.</span>
+          </label>
+        </div>
+
         <div class="actions">
-          <button id="btn-flash" type="button" class="primary">Start Update</button>
+          <button id="btn-flash" type="button" class="primary" disabled>Start Update</button>
           <button id="btn-probe" type="button" class="secondary">Check Current Version</button>
         </div>
 
@@ -881,8 +892,8 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
           </div>
 
           <div class="row" style="margin-bottom:0;">
-            <button id="btn-flash-dev" type="button" class="primary small"
-                    title="Flashes all 3 STM32 slots together (CMD01 -> CMD02 -> CMD03 -> CMD04), plus ESP32 BLE OTA if connected via Bluetooth">Flash Selected Slots</button>
+            <button id="btn-flash-dev" type="button" class="primary small" disabled
+                    title="Flashes all 3 STM32 slots together (CMD01 -> CMD02 -> CMD03 -> CMD04), plus ESP32 BLE OTA if connected via Bluetooth (requires agreeing to the disclaimer in Step 3)">Flash Selected Slots</button>
           </div>
           <div class="inline-err" id="file-error" role="alert"></div>
         </div>
@@ -1086,9 +1097,9 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
       </div><!-- /#view-emulator -->
     </main>
     <footer class="hint" style="margin-top:28px; padding-top:14px; border-top:1px solid var(--border); font-size:0.8rem; line-height:1.5;">
-      <strong>Disclaimer:</strong> Unofficial open-source tool, not affiliated with or endorsed by Aptitude Medical Systems, Inc.
+      <strong>Disclaimer:</strong> Experimental open-source tool created for personal use and shared with the community; not associated with, affiliated with, or endorsed by Aptitude Medical Systems, Inc.
       No proprietary firmware is hosted or distributed by this site; you must supply official firmware from the vendor.
-      Provided &ldquo;AS IS&rdquo; under the <a href="https://github.com/elijahr/metrix-firmware-updater/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a> without warranty&mdash;use at your own risk. Not a medical device.
+      Provided &ldquo;AS IS&rdquo; under the <a href="https://github.com/elijahr/metrix-firmware-updater/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a> with no warranty&mdash;use at your own risk. Using unofficial software may void your device&rsquo;s warranty; the author is not responsible if a reader malfunctions, breaks, or produces invalid results. Not a medical device.
       &middot; <a href="https://github.com/elijahr/metrix-firmware-updater" target="_blank" rel="noopener">Source on GitHub</a>
     </footer>
   </div>
