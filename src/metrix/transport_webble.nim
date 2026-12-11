@@ -139,3 +139,6 @@ method onDisconnect*(t: WebBleTransport; cb: DisconnectCb) =
 method supportsWriteResponse*(t: WebBleTransport; uuid: cstring): bool =
   let ch = t.chars[uuid]
   if ch.isNil: false else: jsHasWriteProp(ch)
+
+proc hasEspOtaChars*(t: WebBleTransport): bool =
+  (not t.chars[Abf5.cstring].isNil) and (not t.chars[Abf6.cstring].isNil)

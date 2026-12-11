@@ -304,3 +304,15 @@ suite "Esp32 OTA sequencer":
     for l in logs:
       if l.contains("attempt 2"): sawRetry = true
     check sawRetry
+  test "runEsp32Ota invokes onProgress callbacks cleanly with pace256Ms = 0":
+    let dev = newFakeDevice()
+    var img = newSeq[byte](5000)
+    img[0] = EspMagic
+    img[1] = 1'u8
+    img[0x20] = 0x32'u8; img[0x21] = 0x54'u8; img[0x22] = 0xCD'u8; img[0x23] = 0xAB'u8
+    var ctx = ctxFor(dev, img)
+    var progs: seq[int] = @[]
+    ctx.onProgress = proc(pct: int; msg: string) = progs.add(pct)
+    waitFor runEsp32Ota(ctx)
+    check progs.len >= 2
+    check progs[^1] == 90

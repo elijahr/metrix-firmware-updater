@@ -52,6 +52,7 @@ type
     isUpdating: bool
     hasUpdateResult: bool
     gen2Verified: bool
+    legacyEspBle: bool
     devMode: bool
     activeView: string
     wizStep: int
@@ -637,6 +638,7 @@ proc syncDisclaimerGate(app: UiApp) =
   let agreed = jsIsChecked(byId("chk-agree-disclaimer"))
   let canFlash = agreed and app.isConnected and not app.isUpdating
   jsSetDisabled(byId("btn-flash"), not canFlash)
+  jsSetDisabled(byId("btn-flash-esp-only"), not canFlash)
   jsSetDisabled(byId("btn-flash-dev"), not canFlash)
 
 proc showWizardStep(app: UiApp; step: int) =
@@ -664,6 +666,10 @@ proc showWizardStep(app: UiApp; step: int) =
 
   jsSetClass(byId("tab-step-1"), "done", step1Ready)
   jsSetClass(byId("tab-step-2"), "done", app.isConnected)
+  setText("btn-flash", if app.legacyEspBle: "Update Bluetooth Radio (v1.0.6)" else: "Start Update")
+  let hasEspBin = (byId("file-esp32") != nil and jsHasFile(byId("file-esp32"))) or app.synthEsp.len > 0
+  let showEspOnly = app.isConnected and not app.isUsbMode and not app.legacyEspBle and hasEspBin
+  jsSetHidden(byId("btn-flash-esp-only"), not showEspOnly)
   app.syncDisclaimerGate()
 
   if s == 3:
@@ -673,15 +679,18 @@ proc showWizardStep(app: UiApp; step: int) =
     else:
       parts.add("Firmware: incomplete or not selected (go to Step 1)")
     if app.isConnected:
-      let modeTxt =
-        if app.isUsbMode:
-          "USB-C (STM32 slots)"
-        elif jsIsChecked(byId("chk-esp32")) and app.synthEsp.len > 0:
-          "Bluetooth (STM32 + Bluetooth v1.0.6 OTA)"
-        else:
-          "Bluetooth (STM32 slots)"
-      let verTxt = if app.connectedVersion.len > 0: ", currently " & app.connectedVersion else: ""
-      parts.add("Reader: connected via " & modeTxt & verTxt)
+      if app.legacyEspBle:
+        parts.add("Reader: connected via Bluetooth (legacy ESP v1.0.1) — Bluetooth radio will update to v1.0.6 first")
+      else:
+        let modeTxt =
+          if app.isUsbMode:
+            "USB-C (STM32 slots)"
+          elif jsIsChecked(byId("chk-esp32")) and app.synthEsp.len > 0:
+            "Bluetooth (STM32 + Bluetooth v1.0.6 OTA)"
+          else:
+            "Bluetooth (STM32 slots)"
+        let verTxt = if app.connectedVersion.len > 0: ", currently " & app.connectedVersion else: ""
+        parts.add("Reader: connected via " & modeTxt & verTxt)
     elif app.hasUpdateResult:
       parts.add("Reader: disconnected after update (click Check Current Version to reconnect)")
     else:
@@ -743,6 +752,7 @@ proc attachDisconnectHandler(app: UiApp) =
     cap.lastAssay = ""
     cap.lastEsp = ""
     cap.gen2Verified = false
+    cap.legacyEspBle = false
     cap.renderVersionLists()
     setReaderInfo("—", "—", "—", "—", "—", "—", "—")
     setStatusLine("post-update-version", "", "")
@@ -763,7 +773,9 @@ proc probeDeviceInfo(app: UiApp; versionTimeoutMs: int = 8000) {.async.} =
   try:
     await proto.start()
     if not app.isUsbMode and app.backend == sbNone:
-      await sleepMs(350)
+      await sleepMs(1500)
+      if not app.isConnected:
+        raise newException(TransportError, "Disconnected while settling")
     await proto.flushRx()
     if app.isUsbMode:
       await proto.enableDebugMode()
@@ -776,7 +788,34 @@ proc probeDeviceInfo(app: UiApp; versionTimeoutMs: int = 8000) {.async.} =
       appendLog("[BLE] Retrying version check...")
       await sleepMs(500)
       await proto.flushRx()
-      v = await proto.version(8000)
+      try:
+        v = await proto.version(5000)
+      except TimeoutError as e2:
+        if app.isConnected and not app.isUsbMode and app.backend == sbNone and
+           app.ble.hasEspOtaChars() and app.ble.deviceName().startsWith("Metrix Reader"):
+          let devNm = app.ble.deviceName()
+          app.legacyEspBle = true
+          app.gen2Verified = true
+          app.connectedVersion = "legacy-ble"
+          app.lastSn = devNm
+          app.lastMcu = "Pending Bluetooth update"
+          app.lastChip = "Pending Bluetooth update"
+          app.lastAssay = "Pending Bluetooth update"
+          app.lastEsp = "v1.0.1 (legacy — update first)"
+          app.renderVersionLists()
+          setReaderInfo("Bluetooth (legacy v1.0.1)", devNm, "—", "—", "—", "—", "v1.0.1 (legacy)")
+          appendLog("[BLE] Legacy ESP v1.0.1 detected (ABF2 stalled while ABF5/ABF6 available) — keeping link open for Bluetooth OTA.")
+          setStatusLine("device-info",
+            "Connected to " & devNm & " (legacy Bluetooth firmware v1.0.1) — continue to Step 3 to update Bluetooth to v1.0.6 first.",
+            "ok")
+          setStatusLine("post-update-version",
+            "Legacy Bluetooth firmware v1.0.1 detected on " & devNm & " — run Update Bluetooth Radio (v1.0.6) first.",
+            "ok")
+          showWizardStep(app, app.wizStep)
+          renderTelemetry(app)
+          return
+        raise e2
+    app.legacyEspBle = false
     var espV = ""
     if app.backend == sbUnicorn and not app.isUsbMode:
       try:
@@ -864,6 +903,7 @@ proc disconnectActiveIfNeeded(app: UiApp) {.async.} =
     app.lastAssay = ""
     app.lastEsp = ""
     app.gen2Verified = false
+    app.legacyEspBle = false
     app.renderVersionLists()
     setStatusLine("emu-connect-status", "", "")
     app.updateEmulatorGroup()
@@ -872,6 +912,7 @@ proc handleConnectBle(app: UiApp) {.async.} =
   setText("run-error", "")
   setText("device-info", "")
   app.hasUpdateResult = false
+  app.legacyEspBle = false
   app.isConnecting = true
   setConnectButtonsDisabled(true)
   try:
@@ -900,25 +941,25 @@ proc handleConnectBle(app: UiApp) {.async.} =
 
     var probeOk = false
     try:
-      await app.probeDeviceInfo(versionTimeoutMs = 10000)
+      await app.probeDeviceInfo(versionTimeoutMs = 6000)
       probeOk = app.isConnected
     except CatchableError as e:
       appendLog("[WARN] Initial probe interrupted (" & e.msg & ")")
 
-    if not probeOk or not app.isConnected:
+    if not app.isConnected or (not probeOk and not app.legacyEspBle):
       appendLog("[BLE] Connection dropped during pairing — reconnecting (attempt 1/1)...")
       setStatusLine("device-info", "Finishing Bluetooth pairing — reconnecting...", "")
       await sleepMs(1500)
       try:
         await app.ble.connect()
         markBleConnected("Reconnected — reading current firmware versions...", "")
-        await app.probeDeviceInfo(versionTimeoutMs = 20000)
+        await app.probeDeviceInfo(versionTimeoutMs = 10000)
         if app.isConnected and app.lastMcu.len > 0:
           probeOk = true
       except CatchableError as e:
         appendLog("[WARN] Reconnect attempt 1/1 failed (" & e.msg & ")")
 
-    if not app.isConnected or app.lastMcu.len == 0:
+    if not app.isConnected or (app.lastMcu.len == 0 and not app.legacyEspBle):
       raise newException(TransportError,
         "Bluetooth disconnected after pairing — click Connect with Bluetooth again, forget the reader in OS Bluetooth settings if it keeps disconnecting, or use USB-C.")
   except CatchableError as e:
@@ -938,6 +979,7 @@ proc handleConnectUsb(app: UiApp) {.async.} =
   setText("run-error", "")
   setText("device-info", "")
   app.hasUpdateResult = false
+  app.legacyEspBle = false
   app.isConnecting = true
   setConnectButtonsDisabled(true)
   try:
@@ -975,6 +1017,7 @@ proc handleConnectUnicorn(app: UiApp) {.async.} =
   setText("device-info", "")
   setStatusLine("emu-connect-status", "Connecting to emulator...", "")
   app.hasUpdateResult = false
+  app.legacyEspBle = false
   app.isConnecting = true
   setConnectButtonsDisabled(true)
   try:
@@ -1011,10 +1054,10 @@ proc handleConnectUnicorn(app: UiApp) {.async.} =
     setConnectButtonsDisabled(false)
     showWizardStep(app, app.wizStep)
 
-proc verifyEsp32AfterReboot(t: Transport; graceMs: int) {.async.} =
+proc verifyEsp32AfterReboot(t: Transport; graceMs: int; timeoutMs: int = 10000): Future[string] {.async.} =
   appendLog("[ESP32] Waiting reboot grace (" & $graceMs & " ms) before reconnect...")
   await sleepMs(graceMs)
-  let deadline = nowMs() + 30000.0
+  let deadline = nowMs() + float(timeoutMs)
   var reconnected = false
   while nowMs() < deadline:
     try:
@@ -1024,14 +1067,15 @@ proc verifyEsp32AfterReboot(t: Transport; graceMs: int) {.async.} =
     except CatchableError:
       await sleepMs(1000)
   if not reconnected:
-    raise newException(TransportError, "Could not reconnect after ESP32 reboot within 30s")
+    raise newException(TransportError, "Could not reconnect after ESP32 reboot within " & $(timeoutMs div 1000) & "s")
   let proto = newStm32Protocol(t, initSppCodec())
   proto.log = appendLog
   await proto.start()
   let ver = await proto.espVersion(10000)
   appendLog("[ESP32] Reconnected. Reported ESP32 version: " & ver)
+  return ver
 
-proc handleFlash(app: UiApp) {.async.} =
+proc handleFlash(app: UiApp; espOnly: bool = false) {.async.} =
   setText("file-error", "")
   setText("run-error", "")
   setStatusLine("post-update-version", "", "")
@@ -1048,6 +1092,87 @@ proc handleFlash(app: UiApp) {.async.} =
     if not app.gen2Verified and app.backend != sbUnicorn:
       raise newException(UpdaterError,
         "Connected device did not identify as a Metrix Reader Gen 2. This updater only supports Gen 2 readers.")
+    let doEspOnly = espOnly or app.legacyEspBle
+    if doEspOnly:
+      if app.isUsbMode:
+        raise newException(UpdaterError,
+          "Bluetooth firmware update requires a Bluetooth connection (Step 2 -> Connect with Bluetooth).")
+      let esp = await app.validateInputOrSynth("file-esp32", pkEsp32App, app.synthEsp)
+      if not esp.present:
+        raise newException(PayloadError, "No valid ESP32 Bluetooth firmware (.bin) is loaded.")
+      let proto = newStm32Protocol(app.active, initSppCodec())
+      proto.log = appendLog
+      app.activeProto = proto
+      let capDev = app.devMode
+      let confirmCb: ConfirmCb = proc(msg: string): Future[bool] =
+        if not capDev:
+          let fut = newPromise[bool](proc(resolve: proc(v: bool)) = resolve(true))
+          return fut
+        jsShowConfirm(byId("confirm-modal"), byId("confirm-msg"),
+                      byId("confirm-yes"), byId("confirm-no"), msg.cstring)
+      let paceMs = if app.backend != sbNone: 0 else: DefaultPace256Ms
+      let stepMs = if app.backend == sbNone: DefaultVersionStepMs else: 50
+      var ctx = UpdateContext(
+        transport: app.active,
+        protocol: proto,
+        payloadBytes: esp.bytes,
+        chunkSize: Abf1ChunkDefault,
+        pace256Ms: paceMs,
+        confirm: confirmCb,
+        log: appendLog,
+        onProgress: proc(pct: int; msg: string) = setProgress(pct, msg),
+        relock: false,
+        cfgCmd: "",
+        cfgPrompt: "",
+        tPrompt: DefaultPromptMs,
+        tSizeEcho: DefaultSizeEchoMs,
+        tSuccess: DefaultSuccessMs,
+        tVersionPoll: DefaultVersionPollMs,
+        tVersionStep: stepMs
+      )
+      setProgress(4, "Preparing Bluetooth radio update...")
+      appendLog("[ESP32] Starting standalone ESP32 BLE OTA (ABF5/ABF6)...")
+      await runEsp32Ota(ctx)
+      let grace = if app.backend == sbNone: DefaultRebootGraceMs else: 80
+      try:
+        let verifiedVer = await verifyEsp32AfterReboot(app.active, grace, timeoutMs = 10000)
+        app.isConnected = true
+        app.legacyEspBle = false
+        app.attachDisconnectHandler()
+        if app.backend == sbNone and not app.isUsbMode:
+          let nm = app.ble.deviceName()
+          setText("conn-status", "BLE: " & (if nm.len > 0: nm else: "Metrix Reader"))
+        try:
+          await app.probeDeviceInfo(versionTimeoutMs = 6000)
+        except CatchableError as pe:
+          appendLog("[WARN] Post-ESP32 STM32 check skipped: " & pe.msg)
+        app.lastEsp = verifiedVer
+        app.renderVersionLists()
+        let allUpdated = app.lastMcu == "v2.0.0" and app.lastChip == "v2.0.0-gen2.2" and app.lastAssay == "v2.0.0-gen2.2"
+        let doneMsg =
+          if allUpdated:
+            "✓ Bluetooth updated to " & verifiedVer & "! All firmware slots are up to date."
+          else:
+            "✓ Bluetooth updated to " & verifiedVer & "! Click Start Update again to install the main v2.0.0 reader firmware."
+        setProgress(100, doneMsg, ok = true)
+        if allUpdated:
+          jsSetClass(byId("tab-step-3"), "done", true)
+        setStatusLine("post-update-version", doneMsg, "ok")
+      except CatchableError as e:
+        appendLog("[INFO] ESP32 rebooted after transfer (" & e.msg & "); awaiting manual power cycle / reconnect.")
+        app.isConnected = false
+        app.legacyEspBle = false
+        setText("conn-status", "Disconnected")
+        jsSetDisplay(byId("wiz-powercycle-tip"), "block".cstring)
+        let doneMsg =
+          "✓ Bluetooth firmware transfer finished! Unplug power for 3 seconds (or tap the reset pinhole once), " &
+          "plug back in, and reconnect over Bluetooth to verify v1.0.6 (and run Start Update if main firmware is still v1.0.1)."
+        setProgress(100, doneMsg, ok = true)
+        setStatusLine("post-update-version", doneMsg, "ok")
+        jsSetClass(byId("tab-step-3"), "done", true)
+      renderTelemetry(app)
+      return
+
     let appPayload = await app.validateInputOrSynth("file-app", pkStm32App, app.synthApp)
     let assay = await app.validateInputOrSynth("file-assay", pkStm32AssayConfig, app.synthAssay)
     let chip = await app.validateInputOrSynth("file-chip", pkStm32ChipConfig, app.synthChip)
@@ -1143,17 +1268,25 @@ proc handleFlash(app: UiApp) {.async.} =
         needsPowerCycle = true
 
     if esp.present:
-      setProgress(88, "Updating Bluetooth firmware (reader will restart briefly)...")
+      setProgress(80, "Updating Bluetooth firmware (reader will restart briefly)...")
       appendLog("[ESP32] Starting ESP32 self-OTA LAST (ABF5/ABF6)...")
       ctx.payloadBytes = esp.bytes
+      ctx.onProgress = proc(pct: int; msg: string) = setProgress(80 + (pct * 18) div 100, msg)
       await runEsp32Ota(ctx)
       let grace = if app.backend == sbNone: DefaultRebootGraceMs else: 80
-      await verifyEsp32AfterReboot(app.active, grace)
-      app.isConnected = true
-      app.attachDisconnectHandler()
-      if app.backend == sbNone and not app.isUsbMode:
-        let nm = app.ble.deviceName()
-        setText("conn-status", "BLE: " & (if nm.len > 0: nm else: "Metrix Reader"))
+      try:
+        let espVer = await verifyEsp32AfterReboot(app.active, grace, timeoutMs = 10000)
+        app.lastEsp = espVer
+        app.isConnected = true
+        app.attachDisconnectHandler()
+        if app.backend == sbNone and not app.isUsbMode:
+          let nm = app.ble.deviceName()
+          setText("conn-status", "BLE: " & (if nm.len > 0: nm else: "Metrix Reader"))
+      except CatchableError as e:
+        appendLog("[INFO] ESP32 rebooted after transfer (" & e.msg & "); power-cycle reader to finish.")
+        needsPowerCycle = true
+        app.isConnected = false
+        setText("conn-status", "Disconnected")
 
     appendLog("[DONE] All selected updates finished cleanly.")
     if not needsPowerCycle:
@@ -1162,7 +1295,11 @@ proc handleFlash(app: UiApp) {.async.} =
           await app.active.connect()
           app.isConnected = true
           app.attachDisconnectHandler()
+        let savedEsp = app.lastEsp
         await app.probeDeviceInfo()
+        if savedEsp.len > 0 and app.lastEsp.len == 0:
+          app.lastEsp = savedEsp
+          app.renderVersionLists()
       except CatchableError as e:
         appendLog("[WARN] Post-update version read-back skipped: " & e.msg)
     if needsPowerCycle:
@@ -1616,6 +1753,9 @@ proc startUi*(t: WebBleTransport) =
   if byId("btn-flash") != nil:
     byId("btn-flash").addEventListener("click".cstring, proc(ev: Event) =
       discard handleFlash(app))
+  if byId("btn-flash-esp-only") != nil:
+    byId("btn-flash-esp-only").addEventListener("click".cstring, proc(ev: Event) =
+      discard handleFlash(app, espOnly = true))
   if byId("btn-flash-dev") != nil:
     byId("btn-flash-dev").addEventListener("click".cstring, proc(ev: Event) =
       discard handleFlash(app))
