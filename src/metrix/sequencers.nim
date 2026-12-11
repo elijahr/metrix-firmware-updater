@@ -147,24 +147,30 @@ proc runEsp32Ota*(ctx: UpdateContext): Future[void] {.async.} =
     raise newException(UpdaterError, "aborted by operator")
   await ctx.transport.write(Abf5, @[EspOtaBegin], false)
   if ctx.pace256Ms > 0:
-    ctx.log("[ESP32] Waiting 3.5s for ESP32 OTA partition erase...")
-    if ctx.onProgress != nil: ctx.onProgress(5, "Erasing Bluetooth OTA partition...")
-    await sleepMs(3500)
+    ctx.log("[ESP32] Starting paced ABF6 transfer (~2.8 min; 25 ms/chunk + 80 ms/4KB sector erase)...")
+    if ctx.onProgress != nil: ctx.onProgress(3, "Starting Bluetooth firmware transfer...")
+    await sleepMs(500)
   var off = 0
   while off < ctx.payloadBytes.len:
+    let chunkStart = off
     let endp = min(off + EspOtaChunk, ctx.payloadBytes.len)
     let slice = ctx.payloadBytes[off ..< endp]
     if slice.len > EspOtaHardMax: raise newException(UpdaterError, "ABF6 chunk > 255 (D1)")
     await ctx.transport.write(Abf6, slice, false)
     off = endp
     if ctx.pace256Ms > 0:
-      await sleepMs(12)
+      if (chunkStart mod 4096) == 0:
+        await sleepMs(80)
+      else:
+        await sleepMs(25)
     if ctx.onProgress != nil and ((off mod 4096) == 0 or off == ctx.payloadBytes.len):
       let pct = 5 + (off * 85) div ctx.payloadBytes.len
       ctx.onProgress(pct, "Uploading Bluetooth firmware (" & $(off div 1024) & " / " & $(ctx.payloadBytes.len div 1024) & " KB)...")
+    if ctx.pace256Ms > 0 and ((off mod 65536) == 0 or off == ctx.payloadBytes.len):
+      ctx.log("[ESP32] Uploaded " & $(off div 1024) & " / " & $(ctx.payloadBytes.len div 1024) & " KB")
   if ctx.pace256Ms > 0:
-    if ctx.onProgress != nil: ctx.onProgress(92, "Finalizing Bluetooth firmware...")
-    await sleepMs(500)
+    if ctx.onProgress != nil: ctx.onProgress(94, "Draining Bluetooth buffer before reboot...")
+    await sleepMs(2000)
   var rebooted = false
   ctx.transport.onDisconnect(proc() = rebooted = true)
   let retryWindowMs = max(150, min(3000, ctx.tPrompt * 6))
