@@ -69,10 +69,15 @@ type
     synthAssay: seq[byte]
     synthChip: seq[byte]
     synthEsp: seq[byte]
+    targetAppVer: string
+    targetAssayVer: string
+    targetChipVer: string
+    targetEspVer: string
     ledTick: int
     unicornPolling: bool
 
 proc jsHasFile(el: Element): bool {.importjs: "Boolean((function(e){ return e && e.files && e.files.length > 0; })(#))".}
+proc jsFileName(el: Element): cstring {.importjs: "(function(e){ return (e && e.files && e.files[0]) ? String(e.files[0].name) : ''; })(#)".}
 proc jsReadFileUint8(el: Element): Future[JsObject] {.importjs: "#.files[0].arrayBuffer().then(function(b){ return new Uint8Array(b); })".}
 proc jsUint8Len(arr: JsObject): int {.importjs: "#.length".}
 proc jsUint8Get(arr: JsObject; idx: int): byte {.importjs: "#[#]".}
@@ -657,6 +662,17 @@ proc hasCompleteStm32Bundle(app: UiApp): bool =
     app.synthAssay.len == Stm32ConfigSize and
     app.synthApp.len == Stm32AppSize
 
+proc slotsMatchSelectedTargets(app: UiApp): bool =
+  if app.targetAppVer.len == 0 or app.lastMcu.len == 0:
+    return false
+  if app.lastMcu != app.targetAppVer:
+    return false
+  if app.targetChipVer.len > 0 and app.lastChip != app.targetChipVer:
+    return false
+  if app.targetAssayVer.len > 0 and app.lastAssay != app.targetAssayVer:
+    return false
+  true
+
 proc escHtml(s: string): string =
   result = newStringOfCap(s.len)
   for ch in s:
@@ -739,7 +755,8 @@ proc showWizardStep(app: UiApp; step: int) =
 
   jsSetClass(byId("tab-step-1"), "done", step1Ready)
   jsSetClass(byId("tab-step-2"), "done", app.isConnected)
-  setText("btn-flash", if app.legacyEspBle: "Update Bluetooth Radio (v1.0.6)" else: "Start Update")
+  let espTargetTag = if app.targetEspVer.len > 0: " (" & app.targetEspVer & ")" else: ""
+  setText("btn-flash", if app.legacyEspBle: "Update Bluetooth Radio" & espTargetTag else: "Start Update")
   let hasEspBin = (byId("file-esp32") != nil and jsHasFile(byId("file-esp32"))) or app.synthEsp.len > 0
   let showEspOnly = app.isConnected and not app.isUsbMode and not app.legacyEspBle and hasEspBin
   jsSetHidden(byId("btn-flash-esp-only"), not showEspOnly)
@@ -748,18 +765,20 @@ proc showWizardStep(app: UiApp; step: int) =
   if s == 3:
     var parts: seq[string] = @[]
     if step1Ready:
-      parts.add("Firmware: verified v2.0.0 ready")
+      let fwVerTxt = if app.targetAppVer.len > 0: " " & app.targetAppVer else: ""
+      parts.add("Firmware: verified" & fwVerTxt & " ready")
     else:
       parts.add("Firmware: incomplete or not selected (go to Step 1)")
     if app.isConnected:
       if app.legacyEspBle:
-        parts.add("Reader: connected via Bluetooth (legacy ESP v1.0.1) — Bluetooth radio will update to v1.0.6 first")
+        let toEsp = if app.targetEspVer.len > 0: " to " & app.targetEspVer else: ""
+        parts.add("Reader: connected via Bluetooth (legacy Bluetooth firmware) — Bluetooth radio will update" & toEsp & " first")
       else:
         let modeTxt =
           if app.isUsbMode:
             "USB-C (STM32 slots)"
           elif jsIsChecked(byId("chk-esp32")) and app.synthEsp.len > 0:
-            "Bluetooth (STM32 + Bluetooth v1.0.6 OTA)"
+            "Bluetooth (STM32 + Bluetooth" & espTargetTag & " OTA)"
           else:
             "Bluetooth (STM32 slots)"
         let verTxt = if app.connectedVersion.len > 0: ", currently " & app.connectedVersion else: ""
@@ -876,15 +895,16 @@ proc probeDeviceInfo(app: UiApp; versionTimeoutMs: int = 8000) {.async.} =
           app.lastMcu = "Pending Bluetooth update"
           app.lastChip = "Pending Bluetooth update"
           app.lastAssay = "Pending Bluetooth update"
-          app.lastEsp = "v1.0.1 (legacy — update first)"
+          app.lastEsp = "Older Bluetooth firmware (update first)"
           app.renderVersionLists()
-          setReaderInfo("Bluetooth (legacy v1.0.1)", devNm, "—", "—", "—", "—", "v1.0.1 (legacy)")
-          appendLog("[BLE] Legacy ESP v1.0.1 detected (ABF2 stalled while ABF5/ABF6 available) — keeping link open for Bluetooth OTA.")
+          setReaderInfo("Bluetooth (legacy)", devNm, "—", "—", "—", "—", "Older (update first)")
+          appendLog("[BLE] Legacy Bluetooth firmware detected (ABF2 stalled while ABF5/ABF6 available) — keeping link open for Bluetooth OTA.")
+          let btNext = if app.targetEspVer.len > 0: app.targetEspVer else: "the selected version"
           setStatusLine("device-info",
-            "Connected to " & devNm & " (legacy Bluetooth firmware v1.0.1) — continue to Step 3 to update Bluetooth to v1.0.6 first.",
+            "Connected to " & devNm & " (older Bluetooth firmware) — continue to Step 3 to update Bluetooth to " & btNext & " first.",
             "ok")
           setStatusLine("post-update-version",
-            "Legacy Bluetooth firmware v1.0.1 detected on " & devNm & " — run Update Bluetooth Radio (v1.0.6) first.",
+            "Older Bluetooth firmware detected on " & devNm & " — run Update Bluetooth Radio first.",
             "ok")
           showWizardStep(app, app.wizStep)
           renderTelemetry(app)
@@ -899,8 +919,8 @@ proc probeDeviceInfo(app: UiApp; versionTimeoutMs: int = 8000) {.async.} =
       except CatchableError:
         espV = ""
     elif detectedLegacyEsp:
-      espV = "v1.0.1 (legacy — update first)"
-      appendLog("[BLE] First CMD17* round stalled before retry — legacy ESP v1.0.1 detected. Step 3 will update Bluetooth to v1.0.6 first.")
+      espV = "Older Bluetooth firmware (update first)"
+      appendLog("[BLE] First CMD17* round stalled before retry — legacy Bluetooth firmware detected. Step 3 will update Bluetooth first.")
     let sn = v{"reader_sn"}.getStr("?")
     let mcu = v{"mcu_firmware_version"}.getStr("?")
     let s355 = v{"aducm355_version"}.getStr("?")
@@ -934,11 +954,11 @@ proc probeDeviceInfo(app: UiApp; versionTimeoutMs: int = 8000) {.async.} =
       elif app.devMode:
         techSummary
       elif detectedLegacyEsp:
-        "Connected to Metrix Reader Gen 2 (" & sn & ") — legacy Bluetooth firmware v1.0.1 detected; Step 3 will update Bluetooth to v1.0.6 first"
+        "Connected to Metrix Reader Gen 2 (" & sn & ") — older Bluetooth firmware detected; Step 3 will update Bluetooth first"
       else:
         let note =
-          if mcu == "v2.0.0" and chip == "v2.0.0-gen2.2" and assay == "v2.0.0-gen2.2":
-            "All STM32 slots match v2.0.0; you can still re-install or flash another version"
+          if app.slotsMatchSelectedTargets():
+            "All STM32 slots match the selected firmware; you can still re-install or flash another version"
           else:
             "Ready to update"
         "Connected to Metrix Reader Gen 2 (" & sn & ") — " & note
@@ -1229,12 +1249,13 @@ proc handleFlash(app: UiApp; espOnly: bool = false) {.async.} =
           appendLog("[WARN] Post-ESP32 STM32 check skipped: " & pe.msg)
         app.lastEsp = verifiedVer
         app.renderVersionLists()
-        let allUpdated = app.lastMcu == "v2.0.0" and app.lastChip == "v2.0.0-gen2.2" and app.lastAssay == "v2.0.0-gen2.2"
+        let allUpdated = app.slotsMatchSelectedTargets()
+        let nextMainTxt = if app.targetAppVer.len > 0: app.targetAppVer else: "the selected"
         let doneMsg =
           if allUpdated:
-            "✓ Bluetooth updated to " & verifiedVer & "! All firmware slots are up to date."
+            "✓ Bluetooth updated to " & verifiedVer & "! All firmware slots match the selected bundle."
           else:
-            "✓ Bluetooth updated to " & verifiedVer & "! Click Start Update again to install the main v2.0.0 reader firmware."
+            "✓ Bluetooth updated to " & verifiedVer & "! Click Start Update again to install the main " & nextMainTxt & " reader firmware."
         setProgress(100, doneMsg, ok = true)
         if allUpdated:
           jsSetClass(byId("tab-step-3"), "done", true)
@@ -1245,9 +1266,10 @@ proc handleFlash(app: UiApp; espOnly: bool = false) {.async.} =
         app.legacyEspBle = false
         setText("conn-status", "Disconnected")
         jsSetDisplay(byId("wiz-powercycle-tip"), "block".cstring)
+        let espLbl = if app.targetEspVer.len > 0: app.targetEspVer else: "the new Bluetooth version"
         let doneMsg =
           "✓ Bluetooth firmware transfer finished! Unplug power for 3 seconds (or tap the reset pinhole once), " &
-          "plug back in, and reconnect over Bluetooth to verify v1.0.6 (and run Start Update if main firmware is still v1.0.1)."
+          "plug back in, and reconnect over Bluetooth to verify " & espLbl & " (and run Start Update if main firmware still needs updating)."
         setProgress(100, doneMsg, ok = true)
         setStatusLine("post-update-version", doneMsg, "ok")
         jsSetClass(byId("tab-step-3"), "done", true)
@@ -1338,6 +1360,10 @@ proc handleFlash(app: UiApp; espOnly: bool = false) {.async.} =
 
     var needsPowerCycle = false
     if appPayload.present:
+      let expAppVer =
+        if app.targetAppVer.len > 0: app.targetAppVer
+        else: extractPayloadVersion(pkStm32App, appPayload.bytes)
+      ctx.expectedVersion = expAppVer
       setProgress(65, "Installing main reader firmware (keep cable connected)...")
       appendLog("[APP] Starting STM32 application update (CMD03 -> staging 0x08040000)...")
       ctx.payloadBytes = appPayload.bytes
@@ -1345,7 +1371,7 @@ proc handleFlash(app: UiApp; espOnly: bool = false) {.async.} =
       let res = await runApp(ctx)
       appendLog("[APP] Complete. Version=" & res.newVersion & " relocked=" & $res.relocked)
       app.connectedVersion = res.newVersion
-      if res.newVersion.len > 0 and res.newVersion != "v2.0.0" and res.newVersion != "2.2.0":
+      if expAppVer.len > 0 and res.newVersion.len > 0 and res.newVersion != expAppVer and res.newVersion != "2.2.0":
         needsPowerCycle = true
 
     if esp.present:
@@ -1647,6 +1673,10 @@ proc handleBundleInput(app: UiApp) {.async.} =
     app.synthAssay = @[]
     app.synthChip = @[]
     app.synthEsp = @[]
+    app.targetAppVer = ""
+    app.targetAssayVer = ""
+    app.targetChipVer = ""
+    app.targetEspVer = ""
     app.synthLoaded = false
     for fid in ["file-app", "file-assay", "file-chip", "file-esp32"]:
       jsClearFileOnInput(byId(fid))
@@ -1661,6 +1691,7 @@ proc handleBundleInput(app: UiApp) {.async.} =
       if bytes.len == Stm32AppSize:
         discard validatePayload(pkStm32App, bytes)
         app.synthApp = bytes
+        app.targetAppVer = extractPayloadVersion(pkStm32App, bytes, name)
         jsSetFileOnInput(byId("file-app"), name.cstring, rawBytes)
         inc matched
       elif bytes.len == Stm32ConfigSize:
@@ -1668,6 +1699,7 @@ proc handleBundleInput(app: UiApp) {.async.} =
         try:
           discard validatePayload(pkStm32ChipConfig, bytes)
           app.synthChip = bytes
+          app.targetChipVer = extractPayloadVersion(pkStm32ChipConfig, bytes, name)
           jsSetFileOnInput(byId("file-chip"), name.cstring, rawBytes)
           matchedCfg = true
           inc matched
@@ -1676,11 +1708,13 @@ proc handleBundleInput(app: UiApp) {.async.} =
         if not matchedCfg:
           discard validatePayload(pkStm32AssayConfig, bytes)
           app.synthAssay = bytes
+          app.targetAssayVer = extractPayloadVersion(pkStm32AssayConfig, bytes, name)
           jsSetFileOnInput(byId("file-assay"), name.cstring, rawBytes)
           inc matched
       elif bytes.len >= 512 and bytes[0] == EspMagic:
         discard validatePayload(pkEsp32App, bytes)
         app.synthEsp = bytes
+        app.targetEspVer = extractPayloadVersion(pkEsp32App, bytes, name)
         jsSetFileOnInput(byId("file-esp32"), name.cstring, rawBytes)
         inc matched
       else:
@@ -1738,7 +1772,9 @@ proc wireValidationPreview(app: UiApp; id, verifyId: string; kind: PayloadKind) 
         setText("file-error", "")
         var valid = false
         var loaded: seq[byte] = @[]
+        var fname = ""
         if jsHasFile(el):
+          fname = $jsFileName(el)
           try:
             loaded = await readInputBytes(id)
             let summary = inspectPayload(kind, loaded)
@@ -1752,11 +1788,20 @@ proc wireValidationPreview(app: UiApp; id, verifyId: string; kind: PayloadKind) 
         else:
           setVerifyStatus(verifyId, "", true)
 
+        let extVer = if valid: extractPayloadVersion(kind, loaded, fname) else: ""
         case kind
-        of pkStm32App: app.synthApp = (if valid: loaded else: @[])
-        of pkStm32AssayConfig: app.synthAssay = (if valid: loaded else: @[])
-        of pkStm32ChipConfig: app.synthChip = (if valid: loaded else: @[])
-        of pkEsp32App: app.synthEsp = (if valid: loaded else: @[])
+        of pkStm32App:
+          app.synthApp = (if valid: loaded else: @[])
+          app.targetAppVer = extVer
+        of pkStm32AssayConfig:
+          app.synthAssay = (if valid: loaded else: @[])
+          app.targetAssayVer = extVer
+        of pkStm32ChipConfig:
+          app.synthChip = (if valid: loaded else: @[])
+          app.targetChipVer = extVer
+        of pkEsp32App:
+          app.synthEsp = (if valid: loaded else: @[])
+          app.targetEspVer = extVer
         else: discard
 
         app.synthLoaded =

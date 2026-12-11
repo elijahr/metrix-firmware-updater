@@ -229,6 +229,78 @@ proc validatePayload*(kind: PayloadKind; bytes: seq[byte]): Payload =
           "esp32-app missing ESP-IDF esp_app_desc magic 0xABCD5432 at 0x20 (got 0x" & toHex(descMagic, 8) & ")")
   result = Payload(kind: kind, bytes: bytes, size: bytes.len)
 
+proc extractVerTag(rawS: string): string =
+  var s = rawS
+  for ext in [".bin", ".BIN", ".ipa", ".IPA", ".zip", ".ZIP"]:
+    s.removeSuffix(ext)
+  if s.endsWith("-main"):
+    s.setLen(s.len - 5)
+  for i in 0 ..< s.len:
+    if s[i] == 'v' and i + 5 <= s.len and
+       s[i + 1] in '0' .. '9':
+      var j = i + 1
+      while j < s.len and s[j] in '0' .. '9': inc j
+      if j >= s.len or s[j] != '.': continue
+      inc j
+      if j >= s.len or s[j] notin '0' .. '9': continue
+      while j < s.len and s[j] in '0' .. '9': inc j
+      if j < s.len and s[j] == '.':
+        inc j
+        if j < s.len and s[j] in '0' .. '9':
+          while j < s.len and s[j] in '0' .. '9': inc j
+        else:
+          continue
+      else:
+        continue
+      if j < s.len and s[j] == '-':
+        var k = j + 1
+        while k < s.len and s[k] in {'A'..'Z', 'a'..'z', '0'..'9', '.', '_', '-'}:
+          inc k
+        if k > j + 1: j = k
+      if j - i <= 24:
+        return s[i ..< j]
+  ""
+
+proc scanNulVerTag(bytes: seq[byte]): string =
+  for i in 0 ..< bytes.len:
+    if bytes[i] == byte('v') and (i == 0 or bytes[i - 1] == 0'u8):
+      var k = i
+      var s = ""
+      while k < bytes.len and k - i < 24 and bytes[k] != 0'u8:
+        let b = bytes[k]
+        if b < 0x20'u8 or b > 0x7E'u8:
+          s = ""
+          break
+        s.add(char(b))
+        inc k
+      if s.len >= 6 and k < bytes.len and bytes[k] == 0'u8:
+        let tag = extractVerTag(s)
+        if tag == s:
+          return tag
+  ""
+
+proc extractPayloadVersion*(kind: PayloadKind; bytes: seq[byte]; filename = ""): string =
+  ## Extract the embedded version string from a verified payload (or its filename fallback).
+  case kind
+  of pkStm32ChipConfig:
+    if bytes.len >= 0x0720:
+      result = readAsciiClean(bytes, 0x0700, 32)
+  of pkStm32AssayConfig, pkStm32Config:
+    if bytes.len >= 0x0061:
+      if kind == pkStm32Config and bytes.len >= 0x0720 and bytes[0] == 0'u8 and bytes[0x700] in 0x21'u8 .. 0x7E'u8:
+        result = readAsciiClean(bytes, 0x0700, 32)
+      else:
+        result = readAsciiClean(bytes, 0x0041, 32)
+  of pkStm32App:
+    if bytes.len > 0 and not isAllZeroOrFF(bytes):
+      result = scanNulVerTag(bytes)
+  of pkEsp32App:
+    result = extractVerTag(filename)
+    if result.len == 0 and bytes.len >= 0x70 and readU32LE(bytes, 0x20) == 0xABCD_5432'u32:
+      result = readAsciiClean(bytes, 0x30, 32)
+  if result.len == 0 and filename.len > 0:
+    result = extractVerTag(filename)
+
 proc inspectPayload*(kind: PayloadKind; bytes: seq[byte]): string =
   ## Validates structural integrity (version-agnostic) and returns a human-readable
   ## verification summary naming the detected firmware/config contents.

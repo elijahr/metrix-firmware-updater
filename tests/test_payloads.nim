@@ -103,3 +103,25 @@ suite "payloads":
     check assayInfo.contains("bs1-2heater_4stage (4 stg)")
     let chipInfo = inspectPayload(pkStm32ChipConfig, chip)
     check chipInfo.contains("#1 COVID FLU")
+
+  test "extractPayloadVersion detects embedded and filename version tags generically":
+    var app = makeSignedApp()
+    let tag = "\0v3.1.4-custom\0"
+    for i, c in tag: app[0x500 + i] = byte(c)
+    check extractPayloadVersion(pkStm32App, app) == "v3.1.4-custom"
+    check extractPayloadVersion(pkStm32App, makeSignedApp(), "STM32_Application-v4.2.0-main.bin") == "v4.2.0"
+
+    var chip = makeChip()
+    let cver = "v3.1.4-gen2.3"
+    for i, c in cver: chip[0x700 + i] = byte(c)
+    check extractPayloadVersion(pkStm32ChipConfig, chip) == "v3.1.4-gen2.3"
+
+    var assay = makeAssay()
+    let aver = "v3.1.4-assay"
+    for i, c in aver: assay[0x0041 + i] = byte(c)
+    check extractPayloadVersion(pkStm32AssayConfig, assay) == "v3.1.4-assay"
+
+    var bigEsp = esp(8192)
+    bigEsp[1] = 5'u8
+    writeU32LE(bigEsp, 0x20, 0xABCD_5432'u32)
+    check extractPayloadVersion(pkEsp32App, bigEsp, "esp32_ble_ota-v1.2.3.bin") == "v1.2.3"

@@ -46,7 +46,7 @@ suite "diagnostics scrubber and issue report":
     check trimmed.len < full.len
     check trimmed.contains("trimmed for URL length")
     check trimmed.contains("line-100:")
-    check trimmed.contains("legacy v1.0.1 detected")
+    check trimmed.contains("legacy BLE behavior detected")
 
   test "buildGitHubIssueUrl URL-encodes title and body":
     let u = buildGitHubIssueUrl("https://github.com/elijahr/metrix-firmware-updater/", "Bug: CMD01 timeout", "Line 1\nLine 2")

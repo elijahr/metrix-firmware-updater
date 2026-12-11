@@ -868,7 +868,7 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
           </p>
           <p>
             <strong>Reader light stays dark after finishing?</strong>
-            Unplug power for 2&ndash;5 seconds and reconnect so older <code>v1.0.1</code> bootloaders finish switching to the new bank, then wait for the center light to turn solid white. If a reader fails to respond to cartridges because station lock (<code>CMD97*</code>) was toggled on manually in Developer Mode, power-cycling clears it back to standby.
+            Unplug power for 2&ndash;5 seconds and reconnect so older bootloaders finish switching to the new bank, then wait for the center light to turn solid white. If a reader fails to respond to cartridges because station lock (<code>CMD97*</code>) was toggled on manually in Developer Mode, power-cycling clears it back to standby.
           </p>
           <p style="margin-bottom:0;">
             <strong>How to reset the reader:</strong>
@@ -932,7 +932,7 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
             </label>
           </div>
           <div id="warn-esp32" class="opt-warn" role="status">
-            <strong>Heads up:</strong> The official iOS app flashes ESP32 BLE OTA (<code>v1.0.6</code>) after the STM32 update by default. Keep this checked unless you intentionally want to keep older Bluetooth bridge firmware.
+            <strong>Heads up:</strong> The official iOS app flashes the Bluetooth bridge firmware (ESP32 BLE OTA) after the STM32 update by default. Keep this checked unless you intentionally want to keep older Bluetooth bridge firmware.
           </div>
 
           <div class="row">
@@ -1063,7 +1063,7 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
           <div class="stat-row"><span>Active (<span class="mono">0x08010000</span>)</span><span class="mono" id="mem-active">0 B (v2.1.0)</span></div>
           <div class="stat-row"><span>Staging (<span class="mono">0x08040000</span>)</span><span class="mono" id="mem-staging">0 B | flag=0</span></div>
           <div class="stat-row"><span>Assay / Chip</span><span class="mono" id="mem-configs">0 B / 0 B</span></div>
-          <div class="stat-row"><span>ESP32 / Transfer</span><span class="mono" id="mem-esp">v1.0.6 | idle</span></div>
+          <div class="stat-row"><span>ESP32 / Transfer</span><span class="mono" id="mem-esp">— | idle</span></div>
         </div>
       </section>
       </div><!-- /.emu-col left -->

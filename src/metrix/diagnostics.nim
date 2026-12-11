@@ -222,7 +222,7 @@ proc buildIssueReport*(mode, pageUrl, userAgent, mcu, chip, assay, esp, errorTex
   md.add("- **Main Firmware (MCU):** " & mcuStr & "\n")
   md.add("- **Test Types (Chip Config):** " & chipStr & "\n")
   md.add("- **Test Procedures (Assay Manager):** " & assayStr & "\n")
-  md.add("- **Bluetooth Radio (ESP32):** " & espStr & (if legacyEsp: " (legacy v1.0.1 detected)" else: "") & "\n")
+  md.add("- **Bluetooth Radio (ESP32):** " & espStr & (if legacyEsp: " (legacy BLE behavior detected)" else: "") & "\n")
   md.add("- **Latest Error:** `" & errStr.replace("\n", " ") & "`\n\n")
   md.add("### Scrubbed Terminal Log\n")
   if truncatedNote.len > 0:

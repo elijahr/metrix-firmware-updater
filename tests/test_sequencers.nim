@@ -316,3 +316,11 @@ suite "Esp32 OTA sequencer":
     waitFor runEsp32Ota(ctx)
     check progs.len >= 2
     check progs[^1] == 90
+  test "same-version re-flash works for arbitrary expectedVersion (not hardcoded to v2.0.0)":
+    let dev = newFakeDevice(oldVersion = "v2.5.0", newVersion = "v2.5.0", bleMode = true)
+    var ctx = ctxFor(dev, newSeq[byte](Stm32AppSize))
+    ctx.expectedVersion = "v2.5.0"
+    ctx.tVersionPoll = 1000
+    ctx.tVersionStep = 20
+    let res = waitFor runApp(ctx)
+    check res.newVersion == "v2.5.0"

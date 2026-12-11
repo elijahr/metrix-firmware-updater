@@ -23,6 +23,7 @@ type
     relock*: bool
     cfgCmd*: string            ## set by the caller for runConfig (CmdAssay / CmdChip)
     cfgPrompt*: string         ## MatchPromptAssay / MatchPromptChip
+    expectedVersion*: string   ## target app version from selected binary (optional)
     tPrompt*, tSizeEcho*, tSuccess*, tVersionPoll*, tVersionStep*: int
   AppResult* = object
     newVersion*: string
@@ -65,7 +66,8 @@ proc pollVersion(ctx: UpdateContext; oldV: string): Future[string] {.async.} =
         await ctx.protocol.enableDebugMode(min(400, ctx.tVersionStep))
       let v = await ctx.protocol.version(ctx.tVersionStep)
       let s = v{"mcu_firmware_version"}.getStr
-      if s.len > 0 and (s != oldV or s in ["v2.0.0", "2.2.0"]): return s
+      if s.len > 0 and ((ctx.expectedVersion.len > 0 and s == ctx.expectedVersion) or
+                        s != oldV or (ctx.expectedVersion.len == 0 and not oldV.startsWith("v1."))): return s
     except CatchableError:
       needCycle = true
     if needCycle:
