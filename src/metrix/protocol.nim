@@ -14,6 +14,7 @@ type
     buf: seq[seq[byte]]
     accum*: string
     started: bool
+    aborted*: bool
     log*: proc(line: string) {.closure.}
 
 proc newStm32Protocol*(t: Transport; c: SppCodec): Stm32Protocol =
@@ -65,6 +66,8 @@ proc expectReply*(p: Stm32Protocol; substrings: seq[string]; timeoutMs: int;
                   allowUnknown = false): Future[seq[byte]] {.async.} =
   let deadline = nowMs() + float(timeoutMs)
   while nowMs() < deadline:
+    if p.aborted:
+      raise newException(TransportError, "Disconnected while waiting for reader")
     var i = 0
     while i < p.buf.len:
       let s = asStr(p.buf[i])
@@ -110,6 +113,11 @@ proc enableDebugMode*(p: Stm32Protocol; timeoutMs = 3000): Future[void] {.async.
     discard
   p.clearBuffer()
 
+proc sanitizeVersionField*(s: string): string =
+  if '\xff' in s:
+    return "Erased (needs update)"
+  s
+
 proc parseVersionReport*(raw: string): JsonNode =
   ## Parse JSON, v2.0.0 caret-delimited CMD17*, or 16-line CMD10* reports into
   ## a uniform JsonNode containing `mcu_firmware_version` and sibling fields.
@@ -133,8 +141,8 @@ proc parseVersionReport*(raw: string): JsonNode =
         result["reader_sn"] = %parts[0].strip()
         result["mcu_firmware_version"] = %parts[1].strip()
         result["aducm355_version"] = %parts[2].strip()
-        result["chip_config_version"] = %parts[3].strip()
-        result["assay_manager_version"] = %parts[4].strip()
+        result["chip_config_version"] = %sanitizeVersionField(parts[3].strip())
+        result["assay_manager_version"] = %sanitizeVersionField(parts[4].strip())
         result["firmware_part_number"] = %(if parts.len > 5: parts[5].strip() else: "")
         return result
 
@@ -147,8 +155,8 @@ proc parseVersionReport*(raw: string): JsonNode =
       let v = cleanLine[colon + 1 .. ^1].strip()
       case k
       of "MCU Firmware Version": result["mcu_firmware_version"] = %v
-      of "Chip Config Version": result["chip_config_version"] = %v
-      of "Assay Manager Version": result["assay_manager_version"] = %v
+      of "Chip Config Version": result["chip_config_version"] = %sanitizeVersionField(v)
+      of "Assay Manager Version": result["assay_manager_version"] = %sanitizeVersionField(v)
       of "355 Firmware Version": result["aducm355_version"] = %v
       of "Reader - SN": result["reader_sn"] = %v
       of "PCBA - SN": result["pcba_sn"] = %v

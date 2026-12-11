@@ -52,7 +52,7 @@ proc streamAbf1*(t: Transport; uuid: cstring; bytes: seq[byte];
       if pace256Ms > 0:
         var p = (slice.len * pace256Ms) div 256
         if (off mod 256) == 0 or off == bytes.len:
-          p = max(10, p)
+          p = max(if pace256Ms >= 30: 14 else: 10, p)
         if p > 0: await sleepMs(p)
 
 proc pollVersion(ctx: UpdateContext; oldV: string): Future[string] {.async.} =

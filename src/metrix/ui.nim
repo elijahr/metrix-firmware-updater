@@ -61,6 +61,7 @@ type
     lastChip: string
     lastAssay: string
     lastEsp: string
+    activeProto: Stm32Protocol
     synthLoaded: bool
     synthApp: seq[byte]
     synthAssay: seq[byte]
@@ -603,7 +604,7 @@ proc renderVersionListInto(id: string; app: UiApp) =
   let espText =
     if app.lastEsp.len > 0: app.lastEsp
     elif app.isUsbMode: "Connect via Bluetooth to check"
-    else: "Unavailable"
+    else: "Pre-v1.0.6 (no BLE01 reply)"
   let html =
     "<div class='version-list-title'>Installed Firmware Versions" &
     (if app.lastSn.len > 0: " &middot; " & escHtml(app.lastSn) else: "") &
@@ -722,6 +723,8 @@ proc attachDisconnectHandler(app: UiApp) =
   app.active.onDisconnect(proc() =
     cap.isConnected = false
     cap.backend = sbNone
+    if cap.activeProto != nil:
+      cap.activeProto.aborted = true
     setText("conn-status", "Disconnected")
     cap.syncDisclaimerGate()
     if cap.isUpdating:
@@ -756,64 +759,68 @@ proc probeDeviceInfo(app: UiApp; versionTimeoutMs: int = 8000) {.async.} =
     raise newException(TransportError, "Not connected. Please connect your reader in Step 2 first.")
   let proto = newStm32Protocol(app.active, initSppCodec())
   proto.log = appendLog
-  await proto.start()
-  await proto.flushRx()
-  if app.isUsbMode:
-    await proto.enableDebugMode()
-  let v = await proto.version(versionTimeoutMs)
-  var espV = ""
-  if not app.isUsbMode:
-    try:
-      espV = await proto.espVersion(3000)
-    except CatchableError:
-      espV = ""
-  let sn = v{"reader_sn"}.getStr("?")
-  let mcu = v{"mcu_firmware_version"}.getStr("?")
-  let s355 = v{"aducm355_version"}.getStr("?")
-  let chip = v{"chip_config_version"}.getStr("?")
-  let assay = v{"assay_manager_version"}.getStr("?")
-  app.connectedVersion = mcu
-  app.lastSn = sn
-  app.lastMcu = mcu
-  app.lastChip = chip
-  app.lastAssay = assay
-  app.lastEsp = espV
-  app.gen2Verified = (app.backend == sbUnicorn) or isGen2ReaderReport(v)
-  app.renderVersionLists()
+  app.activeProto = proto
+  try:
+    await proto.start()
+    await proto.flushRx()
+    if app.isUsbMode:
+      await proto.enableDebugMode()
+    let v = await proto.version(versionTimeoutMs)
+    var espV = ""
+    if not app.isUsbMode:
+      try:
+        espV = await proto.espVersion(3000)
+      except CatchableError:
+        espV = ""
+    let sn = v{"reader_sn"}.getStr("?")
+    let mcu = v{"mcu_firmware_version"}.getStr("?")
+    let s355 = v{"aducm355_version"}.getStr("?")
+    let chip = v{"chip_config_version"}.getStr("?")
+    let assay = v{"assay_manager_version"}.getStr("?")
+    app.connectedVersion = mcu
+    app.lastSn = sn
+    app.lastMcu = mcu
+    app.lastChip = chip
+    app.lastAssay = assay
+    app.lastEsp = espV
+    app.gen2Verified = (app.backend == sbUnicorn) or isGen2ReaderReport(v)
+    app.renderVersionLists()
 
-  let connLabel =
-    if app.backend == sbUnicorn: "Emulator (" & (if app.isUsbMode: "USB huart2" else: "BLE huart6") & ")"
-    elif app.isUsbMode: "USB-C"
-    else: "Bluetooth"
-  setReaderInfo(connLabel, sn, mcu, s355, chip, assay, if espV.len > 0: espV else: "—")
+    let connLabel =
+      if app.backend == sbUnicorn: "Emulator (" & (if app.isUsbMode: "USB huart2" else: "BLE huart6") & ")"
+      elif app.isUsbMode: "USB-C"
+      else: "Bluetooth"
+    setReaderInfo(connLabel, sn, mcu, s355, chip, assay, if espV.len > 0: espV else: "—")
 
-  var techSummary = "Reader SN: " & sn & " | MCU FW: " & mcu &
-                    " | 355 FW: " & s355 & " | Chip Config: " & chip &
-                    " | Assay Mgr: " & assay
-  if espV.len > 0:
-    techSummary.add(" | ESP32 BLE: " & espV)
-  appendLog("[INFO] " & techSummary)
+    var techSummary = "Reader SN: " & sn & " | MCU FW: " & mcu &
+                      " | 355 FW: " & s355 & " | Chip Config: " & chip &
+                      " | Assay Mgr: " & assay
+    if espV.len > 0:
+      techSummary.add(" | ESP32 BLE: " & espV)
+    appendLog("[INFO] " & techSummary)
 
-  let friendly =
-    if not app.gen2Verified:
-      "Device did not identify as a Metrix Reader Gen 2 (reported SN: " & sn & "). Updates are blocked for safety."
-    elif app.devMode:
-      techSummary
-    else:
-      let note =
-        if mcu == "v2.0.0" and chip == "v2.0.0-gen2.2" and assay == "v2.0.0-gen2.2":
-          "All STM32 slots match v2.0.0; you can still re-install or flash another version"
-        else:
-          "Ready to update"
-      "Connected to Metrix Reader Gen 2 (" & sn & ") — " & note
-  setStatusLine("device-info", friendly, if app.gen2Verified: "ok" else: "err")
-  var postSummary = "Device reports: Reader " & sn & " — MCU: " & mcu &
-                    " · Chip: " & chip & " · Assay: " & assay
-  if espV.len > 0:
-    postSummary.add(" · BLE: " & espV)
-  setStatusLine("post-update-version", postSummary, if app.gen2Verified: "ok" else: "err")
-  showWizardStep(app, app.wizStep)
-  renderTelemetry(app)
+    let friendly =
+      if not app.gen2Verified:
+        "Device did not identify as a Metrix Reader Gen 2 (reported SN: " & sn & "). Updates are blocked for safety."
+      elif app.devMode:
+        techSummary
+      else:
+        let note =
+          if mcu == "v2.0.0" and chip == "v2.0.0-gen2.2" and assay == "v2.0.0-gen2.2":
+            "All STM32 slots match v2.0.0; you can still re-install or flash another version"
+          else:
+            "Ready to update"
+        "Connected to Metrix Reader Gen 2 (" & sn & ") — " & note
+    setStatusLine("device-info", friendly, if app.gen2Verified: "ok" else: "err")
+    var postSummary = "Device reports: Reader " & sn & " — MCU: " & mcu &
+                      " · Chip: " & chip & " · Assay: " & assay
+    if espV.len > 0:
+      postSummary.add(" · BLE: " & espV)
+    setStatusLine("post-update-version", postSummary, if app.gen2Verified: "ok" else: "err")
+    showWizardStep(app, app.wizStep)
+    renderTelemetry(app)
+  finally:
+    app.activeProto = nil
 
 proc handleProbe(app: UiApp) {.async.} =
   setText("run-error", "")
@@ -1060,6 +1067,7 @@ proc handleFlash(app: UiApp) {.async.} =
     let relock = if app.devMode: jsIsChecked(byId("chk-relock")) else: false
     let proto = newStm32Protocol(app.active, initSppCodec())
     proto.log = appendLog
+    app.activeProto = proto
 
     let capDev = app.devMode
     let confirmCb: ConfirmCb = proc(msg: string): Future[bool] =
@@ -1069,7 +1077,7 @@ proc handleFlash(app: UiApp) {.async.} =
       jsShowConfirm(byId("confirm-modal"), byId("confirm-msg"),
                     byId("confirm-yes"), byId("confirm-no"), msg.cstring)
 
-    let paceMs = if app.backend == sbNone: DefaultPace256Ms else: 0
+    let paceMs = if app.backend != sbNone: 0 elif app.isUsbMode: 38 else: DefaultPace256Ms
     let stepMs = if app.backend == sbNone: DefaultVersionStepMs else: 50
     let chunkSz = if app.isUsbMode and app.backend == sbNone: 128 else: Abf1ChunkDefault
 
@@ -1184,6 +1192,7 @@ proc handleFlash(app: UiApp) {.async.} =
     setText("run-error", "[Error] " & e.msg & " Unplug power for 5 seconds, reconnect with a USB-C data cable, and retry.")
     appendLog("[ERROR] " & e.msg)
   finally:
+    app.activeProto = nil
     app.isUpdating = false
     app.hasUpdateResult = true
     if app.active != nil and app.isConnected:

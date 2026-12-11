@@ -129,3 +129,24 @@ suite "Stm32Protocol":
     check isGen2ReaderReport(%*{"device_name": "Metrix Reader", "aducm355_version": "2.2.0"}) == true
     check isGen2ReaderReport(%*{"device_name": "Generic USB Modem"}) == false
     check isGen2ReaderReport(newJObject()) == false
+
+  test "parseVersionReport sanitizes erased 0xFF flash slots":
+    let erased = "\xff".repeat(64) & "v2.0.0"
+    let r17 = parseVersionReport("^R200000B001234/v2.0.0/2.2.0/" & erased & "/v2.0.0-gen2.2/^")
+    check r17["chip_config_version"].getStr() == "Erased (needs update)"
+    check r17["assay_manager_version"].getStr() == "v2.0.0-gen2.2"
+    let r10 = parseVersionReport("Chip Config Version: " & erased & "\nAssay Manager Version: " & erased & "\n")
+    check r10["chip_config_version"].getStr() == "Erased (needs update)"
+    check r10["assay_manager_version"].getStr() == "Erased (needs update)"
+
+  test "expectReply aborts immediately when p.aborted is set":
+    let tr = PushTransport(writes: @[])
+    let p = newStm32Protocol(tr, initSppCodec())
+    waitFor p.start()
+    p.aborted = true
+    var raised = false
+    try:
+      discard waitFor p.expectReply(@["OK"], 5000)
+    except TransportError:
+      raised = true
+    check raised
