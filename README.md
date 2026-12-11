@@ -76,8 +76,11 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
 **What if the update stops halfway or loses connection?**
 Your reader downloads main firmware into a separate staging bank first, so an interrupted update will **not** overwrite your working firmware. Unplug power for 5 seconds, plug it back in, and retry using a USB-C data cable.
 
-**Bluetooth asks for a PIN or keeps disconnecting**
-Enter the **last 6 digits** of the serial number on the bottom of your reader. On macOS, the first connection may drop right as you enter the PIN and reconnect once paired; if it stays disconnected, click **Connect with Bluetooth** again (or open system Bluetooth settings, **Forget / Remove** `Metrix Reader`, and pair fresh).
+**Bluetooth scanning never finds the reader / asks for a PIN**
+Enter the **last 6 digits** of the serial number on the bottom of your reader. If Bluetooth keeps scanning without showing `Metrix Reader`, open your computer or phone's **Bluetooth settings**, **Forget / Remove** `Metrix Reader` if it is already paired, then unplug the reader's power for 5 seconds and plug it back in. On macOS, the first connection may drop right as you enter the PIN and reconnect automatically; if it stays disconnected, click **Connect with Bluetooth** again.
+
+**Does the reader have a reset button?**
+No. There is no physical reset button or pinhole on the Metrix Reader. To reset it, remove any cartridge, unplug the USB-C power cable for 5–10 seconds, plug it back in, and wait for the center light to turn steady white.
 
 **Brave says "Web Bluetooth API globally disabled"**
 Brave turns off Web Bluetooth by default. Open `brave://flags`, search for **Web Bluetooth API**, set it to **Enabled**, and click **Relaunch** (or open this page in Chrome or Edge).

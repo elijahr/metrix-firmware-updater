@@ -732,7 +732,7 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
 
         <p class="hint">
           <strong>USB-C (Windows/Mac/Linux/Chromebook):</strong> Plug in your reader with a data USB-C cable and choose <em>USB Serial / CH340</em>.<br>
-          <strong>Bluetooth:</strong> If asked for a pairing PIN, enter the <strong>last 6 digits</strong> of the serial number printed on the bottom of your reader.
+          <strong>Bluetooth:</strong> If asked for a pairing PIN, enter the <strong>last 6 digits</strong> of the serial number printed on the bottom of your reader. If Bluetooth keeps scanning without finding your reader, open your computer or phone&rsquo;s <strong>Bluetooth settings</strong>, <strong>Forget / Remove</strong> <code>Metrix Reader</code> if it is already paired, then unplug the reader&rsquo;s power for 5 seconds and plug it back in.
         </p>
 
         <div class="row" style="margin-top:16px;">
@@ -822,8 +822,8 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
             Unplug power for 2&ndash;5 seconds and reconnect so older <code>v1.0.1</code> bootloaders finish switching to the new bank, then wait for the center light to turn solid white. If a reader fails to respond to cartridges because station lock (<code>CMD97*</code>) was toggled on manually in Developer Mode, power-cycling clears it back to standby.
           </p>
           <p style="margin-bottom:0;">
-            <strong>Hardware recovery mode:</strong>
-            The Metrix reader has no external button-press recovery mode; standard recovery is always power-cycling and reconnecting with a USB-C data cable (or letting the immutable bootloader keep the active firmware bank intact).
+            <strong>How to reset the reader:</strong>
+            The Metrix Reader has no physical reset button or pinhole. To reset it, remove any cartridge, unplug the USB-C power cable for 5&ndash;10 seconds, plug it back in, and wait for the center light to turn steady white. If a firmware update failed, retry over a USB-C data cable.
           </p>
         </div>
       </details>
