@@ -757,6 +757,7 @@ proc showWizardStep(app: UiApp; step: int) =
   jsSetClass(byId("tab-step-2"), "done", app.isConnected)
   let espTargetTag = if app.targetEspVer.len > 0: " (" & app.targetEspVer & ")" else: ""
   setText("btn-flash", if app.legacyEspBle: "Update Bluetooth Radio" & espTargetTag else: "Start Update")
+  setText("btn-probe", if not app.isConnected and app.hasUpdateResult: "Reconnect & Check Versions" else: "Check Current Version")
   let hasEspBin = (byId("file-esp32") != nil and jsHasFile(byId("file-esp32"))) or app.synthEsp.len > 0
   let showEspOnly = app.isConnected and not app.isUsbMode and not app.legacyEspBle and hasEspBin
   jsSetHidden(byId("btn-flash-esp-only"), not showEspOnly)
@@ -784,7 +785,7 @@ proc showWizardStep(app: UiApp; step: int) =
         let verTxt = if app.connectedVersion.len > 0: ", currently " & app.connectedVersion else: ""
         parts.add("Reader: connected via " & modeTxt & verTxt)
     elif app.hasUpdateResult:
-      parts.add("Reader: disconnected after update (click Check Current Version to reconnect)")
+      parts.add("Reader: disconnected after update (click Reconnect & Check Versions to reconnect)")
     else:
       parts.add("Reader: not connected (go to Step 2)")
     setText("wiz-ready-summary", parts.join(" · "))
@@ -978,20 +979,34 @@ proc handleProbe(app: UiApp) {.async.} =
   let btn = byId("btn-probe")
   jsSetDisabled(btn, true)
   try:
-    if not app.isConnected and app.active != nil and not app.isUsbMode and app.backend == sbNone:
-      appendLog("[BLE] Reconnecting to reader for version check...")
-      setStatusLine("post-update-version", "Reconnecting over Bluetooth to check versions...", "")
-      await app.active.connect()
-      app.isConnected = true
-      app.attachDisconnectHandler()
-      let nm = app.ble.deviceName()
-      setText("conn-status", "BLE: " & (if nm.len > 0: nm else: "Metrix Reader"))
+    if not app.isConnected and app.backend == sbNone:
+      if not app.isUsbMode:
+        appendLog("[BLE] Opening browser device chooser to reconnect...")
+        setStatusLine("post-update-version", "Select your Metrix Reader in the Bluetooth chooser...", "")
+        await app.ble.requestDevice()
+        await app.ble.connect()
+        app.active = app.ble
+        app.isConnected = true
+        app.attachDisconnectHandler()
+        let nm = app.ble.deviceName()
+        setText("conn-status", "BLE: " & (if nm.len > 0: nm else: "Metrix Reader"))
+      else:
+        appendLog("[USB] Opening browser serial port chooser to reconnect...")
+        setStatusLine("post-update-version", "Select USB Serial / CH340 in the port chooser...", "")
+        await app.usb.requestDevice()
+        await app.usb.connect()
+        app.active = app.usb
+        app.isConnected = true
+        app.attachDisconnectHandler()
+        let label = app.usb.deviceName()
+        setText("conn-status", "USB-C: " & label & " @ " & $app.usb.baudRate & " baud")
     await app.probeDeviceInfo()
   except CatchableError as e:
     setText("run-error", "[ProbeError] " & e.msg)
     appendLog("[ERROR:Probe] " & e.msg)
   finally:
     jsSetDisabled(btn, false)
+    app.showWizardStep(app.wizStep)
     app.syncDisclaimerGate()
 
 proc disconnectActiveIfNeeded(app: UiApp) {.async.} =
@@ -1256,7 +1271,7 @@ proc handleFlash(app: UiApp; espOnly: bool = false) {.async.} =
             "✓ Bluetooth updated to " & verifiedVer & "! All firmware slots match the selected bundle."
           else:
             "✓ Bluetooth updated to " & verifiedVer & "! Click Start Update again to install the main " & nextMainTxt & " reader firmware."
-        setProgress(100, doneMsg, ok = true)
+        setProgress(100, "✓ Bluetooth update complete (" & verifiedVer & ")", ok = true)
         if allUpdated:
           jsSetClass(byId("tab-step-3"), "done", true)
         setStatusLine("post-update-version", doneMsg, "ok")
@@ -1264,14 +1279,17 @@ proc handleFlash(app: UiApp; espOnly: bool = false) {.async.} =
         appendLog("[INFO] ESP32 rebooted after transfer (" & e.msg & "); awaiting manual power cycle / reconnect.")
         app.isConnected = false
         app.legacyEspBle = false
+        app.lastMcu = ""
+        app.lastChip = ""
+        app.lastAssay = ""
+        app.lastEsp = ""
+        app.renderVersionLists()
         setText("conn-status", "Disconnected")
-        jsSetDisplay(byId("wiz-powercycle-tip"), "block".cstring)
-        let espLbl = if app.targetEspVer.len > 0: app.targetEspVer else: "the new Bluetooth version"
-        let doneMsg =
-          "✓ Bluetooth firmware transfer finished! Unplug power for 3 seconds (or tap the reset pinhole once), " &
-          "plug back in, and reconnect over Bluetooth to verify " & espLbl & " (and run Start Update if main firmware still needs updating)."
-        setProgress(100, doneMsg, ok = true)
-        setStatusLine("post-update-version", doneMsg, "ok")
+        jsSetDisplay(byId("wiz-powercycle-tip"), "none".cstring)
+        setProgress(100, "✓ Bluetooth firmware transfer finished!", ok = true)
+        setStatusLine("post-update-version",
+          "Unplug power for 3 seconds (or tap the reset pinhole once), plug back in, then click Reconnect & Check Versions.",
+          "ok")
         jsSetClass(byId("tab-step-3"), "done", true)
       renderTelemetry(app)
       return
