@@ -13,5 +13,7 @@ emulator/firmware/build/
 emulator/firmware/sdkconfig
 emulator/firmware/sdkconfig.old
 emulator/firmware/managed_components/
-# macOS metadata
+# macOS metadata & Python caches
 .DS_Store
+__pycache__/
+*.pyc

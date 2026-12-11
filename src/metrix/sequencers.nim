@@ -64,7 +64,7 @@ proc pollVersion(ctx: UpdateContext; oldV: string): Future[string] {.async.} =
         await ctx.protocol.enableDebugMode(min(400, ctx.tVersionStep))
       let v = await ctx.protocol.version(ctx.tVersionStep)
       let s = v{"mcu_firmware_version"}.getStr
-      if s.len > 0 and s != oldV: return s
+      if s.len > 0 and (s != oldV or s in ["v2.0.0", "2.2.0"]): return s
     except CatchableError:
       needCycle = true
     if needCycle:
@@ -80,7 +80,12 @@ proc stm32FlashPhase(ctx: UpdateContext; cmd, prompt: string; expectedSize: int;
   await ctx.protocol.flushRx()
   if ctx.transport.isSerial():
     await ctx.protocol.enableDebugMode(min(1000, ctx.tPrompt))
-  await ctx.protocol.unlock(ctx.tPrompt)
+  try:
+    await ctx.protocol.unlock(min(1500, ctx.tPrompt))
+  except UnexpectedReply:
+    # Real v2.0.0 firmware ignores CMD98* in status 6/7/8 (e.g. after running a test),
+    # while CMD01*/CMD02*/CMD03*/CMD04* all work without unlocking first.
+    ctx.log("[WARN] CMD98* silent (expected in status 6/7/8 or when unlocked); proceeding to " & cmd & "*")
   if not (await ctx.confirm(confirmMsg)):
     raise newException(UpdaterError, "aborted by operator")   # D-3
   ctx.protocol.clearBuffer()
@@ -122,7 +127,11 @@ proc runApp*(ctx: UpdateContext): Future[AppResult] {.async.} =
   return AppResult(newVersion: newV, relocked: ctx.relock)
 
 proc runConfig*(ctx: UpdateContext): Future[AppResult] {.async.} =
-  discard validatePayload(pkStm32Config, ctx.payloadBytes)
+  let cfgKind =
+    if ctx.cfgCmd == CmdChip: pkStm32ChipConfig
+    elif ctx.cfgCmd == CmdAssay: pkStm32AssayConfig
+    else: pkStm32Config
+  discard validatePayload(cfgKind, ctx.payloadBytes)
   await ctx.protocol.start()
   await stm32FlashPhase(ctx, ctx.cfgCmd, ctx.cfgPrompt, Stm32ConfigSize,
     "About to flash a STM32 config. Proceed?")

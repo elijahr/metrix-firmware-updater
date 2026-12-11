@@ -1,10 +1,12 @@
-## Thin browser UI (std/dom + std/jsffi). Drives the pure-Nim sequencers over
-## either Web Bluetooth (ABF0..ABF6) or USB-C Web Serial (STM32 USART2).
-import std/[dom, jsffi, asyncjs, json]
+## Browser UI & Live Emulator Controls (std/dom + std/jsffi).
+## Drives the pure-Nim sequencers over Web Bluetooth, USB-C Web Serial,
+## or the Live ARM Cortex-M4F Unicorn emulator (http://127.0.0.1:8676).
+import std/[dom, jsffi, asyncjs, json, strutils]
 import "./asyncshim"
 import "./transport"
 import "./transport_webble"
 import "./transport_webserial"
+import "./transport_unicorn"
 import "./protocol"
 import "./spp"
 import "./payloads"
@@ -20,22 +22,230 @@ const
   DefaultVersionPollMs = 30000
   DefaultVersionStepMs = 1500
   DefaultRebootGraceMs = 4000
+  ChanColors = ["#ef4444", "#3b82f6", "#f59e0b", "#22c55e"]
 
 type
+  SimBackend = enum sbNone, sbUnicorn
+
+  UiChannelTelemetry = object
+    channel: int
+    name: string
+    enabled: bool
+    swvVoltages: seq[float]
+    swvCurrents: seq[float]
+    times: seq[float]
+    peakCurrents: seq[float]
+    pr: float
+    ct: float
+    sd: float
+    positive: bool
+
   UiApp = ref object
     ble: WebBleTransport
     usb: WebSerialTransport
+    unicorn: UnicornBridgeTransport
     active: Transport
+    backend: SimBackend
     isConnected: bool
     isUsbMode: bool
+    devMode: bool
+    activeView: string
+    wizStep: int
+    connectedVersion: string
+    synthLoaded: bool
+    synthApp: seq[byte]
+    synthAssay: seq[byte]
+    synthChip: seq[byte]
+    synthEsp: seq[byte]
+    ledTick: int
+    unicornPolling: bool
 
 proc jsHasFile(el: Element): bool {.importjs: "Boolean((function(e){ return e && e.files && e.files.length > 0; })(#))".}
 proc jsReadFileUint8(el: Element): Future[JsObject] {.importjs: "#.files[0].arrayBuffer().then(function(b){ return new Uint8Array(b); })".}
 proc jsUint8Len(arr: JsObject): int {.importjs: "#.length".}
 proc jsUint8Get(arr: JsObject; idx: int): byte {.importjs: "#[#]".}
+proc jsJsLen(arr: JsObject): int {.importjs: "#.length".}
+proc jsItemName(arr: JsObject; idx: int): cstring {.importjs: "#[#].name".}
+proc jsItemBytes(arr: JsObject; idx: int): JsObject {.importjs: "#[#].bytes".}
+proc jsHasBrowserApis(): bool {.importjs: "Boolean(typeof navigator !== 'undefined' && (navigator.bluetooth || navigator.serial))".}
+proc jsHasDevQueryParam(): bool {.importjs: "Boolean(typeof window !== 'undefined' && window.location && String(window.location.search).indexOf('dev=1') >= 0)".}
+proc jsSetHidden(el: Element; hidden: bool) {.importjs: "(function(e, h){ if (!e) return; e.hidden = h; e.style.display = h ? 'none' : ''; })(#, #)".}
+proc jsSetDisplay(el: Element; disp: cstring) {.importjs: "(function(e, d){ if (e) e.style.display = d; })(#, #)".}
+proc jsSetClass(el: Element; cls: cstring; on: bool) {.importjs: "(function(e, c, on){ if (!e || !e.classList) return; if (on) e.classList.add(c); else e.classList.remove(c); })(#, #, #)".}
+proc jsBodyClass(cls: cstring; on: bool) {.importjs: "(function(c, on){ if (document && document.body && document.body.classList) { if (on) document.body.classList.add(c); else document.body.classList.remove(c); } })(#, #)".}
+proc jsSetAttr(el: Element; k, v: cstring) {.importjs: "(function(e, k, v){ if (!e) return; if (v) e.setAttribute(k, v); else e.removeAttribute(k); })(#, #, #)".}
+proc jsSetWidth(el: Element; w: cstring) {.importjs: "(function(e, w){ if (e) e.style.width = w; })(#, #)".}
 proc jsIsChecked(el: Element): bool {.importjs: "Boolean((function(e){ return e && e.checked; })(#))".}
+proc jsSetChecked(el: Element; v: bool) {.importjs: "(function(e, v){ if (e) e.checked = v; })(#, #)".}
 proc jsSetDisabled(el: Element; v: bool) {.importjs: "(function(e, d){ if (e) e.disabled = d; })(#, #)".}
+proc jsGetValue(el: Element): cstring {.importjs: "(function(e){ return e ? String(e.value) : ''; })(#)".}
+proc jsSetHtml(el: Element; h: cstring) {.importjs: "(function(e, h){ if (e) e.innerHTML = h; })(#, #)".}
 proc jsScrollBottom(el: Element) {.importjs: "(function(e){ if (e) e.scrollTop = e.scrollHeight; })(#)".}
+proc jsSetInterval(cb: proc(); ms: int): int {.importjs: "setInterval(#, #)".}
+
+proc jsSetFileOnInput(el: Element; name: cstring; u8: JsObject) {.importjs: """
+  (function(input, fname, bytes) {
+    if (!input || typeof DataTransfer === 'undefined' || typeof File === 'undefined') return;
+    try {
+      var base = String(fname).split('/').pop().split('\\\\').pop() || 'firmware.bin';
+      var dt = new DataTransfer();
+      dt.items.add(new File([bytes], base, { type: 'application/octet-stream' }));
+      input.files = dt.files;
+    } catch (e) {}
+  })(#, #, #)
+""".}
+
+proc jsClearFileOnInput(el: Element) {.importjs: """
+  (function(input) {
+    if (!input) return;
+    try { input.value = ''; } catch (e) {}
+  })(#)
+""".}
+
+proc jsExtractBundleFiles(el: Element): Future[JsObject] {.importjs: """
+  (async function(input) {
+    if (!input || !input.files || input.files.length === 0) return [];
+    async function extractZip(u8) {
+      var dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+      var eocd = -1;
+      for (var i = u8.length - 22; i >= Math.max(0, u8.length - 65558); i--) {
+        if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+      }
+      if (eocd < 0) throw new Error('Not a valid .ipa or .zip archive');
+      var cdCount = dv.getUint16(eocd + 10, true);
+      var cdOff = dv.getUint32(eocd + 16, true);
+      var dec = new TextDecoder();
+      var res = [];
+      for (var e = 0; e < cdCount; e++) {
+        if (cdOff + 46 > u8.length || dv.getUint32(cdOff, true) !== 0x02014b50) break;
+        var method = dv.getUint16(cdOff + 10, true);
+        var compSize = dv.getUint32(cdOff + 20, true);
+        var uncompSize = dv.getUint32(cdOff + 24, true);
+        var nameLen = dv.getUint16(cdOff + 28, true);
+        var extraLen = dv.getUint16(cdOff + 30, true);
+        var commentLen = dv.getUint16(cdOff + 32, true);
+        var lfhOff = dv.getUint32(cdOff + 42, true);
+        var name = dec.decode(u8.subarray(cdOff + 46, cdOff + 46 + nameLen));
+        cdOff += 46 + nameLen + extraLen + commentLen;
+        if (!name.toLowerCase().endsWith('.bin') || uncompSize < 512) continue;
+        var lfhNameLen = dv.getUint16(lfhOff + 26, true);
+        var lfhExtraLen = dv.getUint16(lfhOff + 28, true);
+        var dataStart = lfhOff + 30 + lfhNameLen + lfhExtraLen;
+        var slice = u8.subarray(dataStart, dataStart + compSize);
+        var outBytes;
+        if (method === 0) {
+          outBytes = new Uint8Array(slice);
+        } else if (method === 8) {
+          if (typeof DecompressionStream === 'undefined') {
+            throw new Error('This browser cannot decompress .ipa files; extract the .bin files first or update Chrome.');
+          }
+          var ds = new DecompressionStream('deflate-raw');
+          var wr = ds.writable.getWriter();
+          wr.write(slice);
+          wr.close();
+          outBytes = new Uint8Array(await new Response(ds.readable).arrayBuffer());
+        } else {
+          throw new Error('Unsupported ZIP compression method ' + method + ' for ' + name);
+        }
+        res.push({ name: name, bytes: outBytes });
+      }
+      return res;
+    }
+    var all = [];
+    for (var fi = 0; fi < input.files.length; fi++) {
+      var f = input.files[fi];
+      var ab = await f.arrayBuffer();
+      var u8 = new Uint8Array(ab);
+      if (u8.length >= 4 && u8[0] === 0x50 && u8[1] === 0x4b && u8[2] === 0x03 && u8[3] === 0x04) {
+        var inside = await extractZip(u8);
+        for (var k = 0; k < inside.length; k++) all.push(inside[k]);
+      } else {
+        all.push({ name: f.name || ('file-' + fi), bytes: u8 });
+      }
+    }
+    return all;
+  })(#)
+""".}
+
+proc jsSetLedStyle(el: Element; rCss, gCss, bCss: int; glowAlpha: float) {.importjs: """
+  (function(e, r, g, b, ga){
+    if (!e) return;
+    if (r === 0 && g === 0 && b === 0) {
+      e.style.background = '\x2314161a';
+      e.style.borderColor = '\x23353945';
+      e.style.boxShadow = 'none';
+    } else {
+      var rgb = 'rgb(' + r + ',' + g + ',' + b + ')';
+      e.style.background = rgb;
+      e.style.borderColor = rgb;
+      e.style.boxShadow = '0 0 18px 4px rgba(' + r + ',' + g + ',' + b + ',' + ga.toFixed(2) + ')';
+    }
+  })(#, #, #, #, #)
+""".}
+
+proc jsSetHeatBar(el: Element; pct: float; onTarget: bool) {.importjs: """
+  (function(e, pct, ok){
+    if (!e) return;
+    e.style.width = Math.max(4, Math.min(100, pct)).toFixed(1) + '%';
+    e.style.background = ok ? '\x2322c55e' : (pct > 38 ? '\x23f59e0b' : '\x234c8bf5');
+  })(#, #, #)
+""".}
+
+proc jsDrawPlot(canvasEl: Element; xLabel, yLabel: cstring;
+                xMin, xMax, yMin, yMax: float; seriesJson: cstring) {.importjs: """
+  (function(canvas, xl, yl, x0, x1, y0, y1, sJson){
+    if (!canvas || !canvas.getContext) return;
+    var ctx = canvas.getContext('2d');
+    var W = canvas.width, H = canvas.height;
+    var padL = 48, padR = 14, padT = 22, padB = 30;
+    var pw = W - padL - padR, ph = H - padT - padB;
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = '\x230b0b0e';
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.strokeStyle = '\x231f222b';
+    ctx.lineWidth = 1;
+    ctx.fillStyle = '\x238b909d';
+    ctx.font = '11px ui-monospace, Menlo, monospace';
+    for (var gi = 0; gi <= 4; gi++) {
+      var gy = padT + (ph * gi / 4);
+      ctx.beginPath(); ctx.moveTo(padL, gy); ctx.lineTo(padL + pw, gy); ctx.stroke();
+      var yv = y1 - (y1 - y0) * (gi / 4);
+      ctx.fillText(yv.toFixed(0), 6, gy + 4);
+      var gx = padL + (pw * gi / 4);
+      ctx.beginPath(); ctx.moveTo(gx, padT); ctx.lineTo(gx, padT + ph); ctx.stroke();
+      var xv = x0 + (x1 - x0) * (gi / 4);
+      ctx.fillText(xv.toFixed(0), gx - 12, H - 10);
+    }
+
+    ctx.strokeStyle = '\x233b404d';
+    ctx.strokeRect(padL, padT, pw, ph);
+    ctx.fillStyle = '\x23a0a0a8';
+    ctx.fillText(yl, 6, 13);
+    ctx.fillText(xl, W - 70, H - 10);
+
+    var series = [];
+    try { series = JSON.parse(sJson); } catch (e) { series = []; }
+    for (var si = 0; si < series.length; si++) {
+      var s = series[si];
+      if (!s.xs || s.xs.length === 0) continue;
+      ctx.strokeStyle = s.color || '\x23ffffff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (var k = 0; k < s.xs.length; k++) {
+        var px = padL + ((s.xs[k] - x0) / (x1 - x0 || 1)) * pw;
+        var py = padT + ph - ((s.ys[k] - y0) / (y1 - y0 || 1)) * ph;
+        if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      ctx.fillStyle = s.color || '\x23ffffff';
+      ctx.fillRect(padL + si * 95, 7, 10, 8);
+      ctx.fillStyle = '\x23d4d6de';
+      ctx.fillText(s.name, padL + si * 95 + 14, 15);
+    }
+  })(#, #, #, #, #, #, #, #)
+""".}
+
 proc jsShowConfirm(modalEl, msgEl, yesBtn, noBtn: Element; text: cstring): Future[bool] {.importjs: """
   (function(m, t, y, n, txt){
     return new Promise(function(resolve){
@@ -67,6 +277,35 @@ proc setText(id, txt: string) =
   let el = byId(id)
   if el != nil: el.textContent = txt.cstring
 
+proc fmt1(x: float): string = formatFloat(x, ffDecimal, 1)
+proc fmt2(x: float): string = formatFloat(x, ffDecimal, 2)
+
+proc statusName(st: int): string =
+  case st
+  of 2: "TESTING"
+  of 3: "SENSOR_LOADED"
+  of 4: "STANDBY"
+  of 6: "TEST_FAILED"
+  of 7: "ERROR"
+  of 8: "TEST_DONE"
+  of 9: "OTA_UPDATING"
+  of 11: "STATION_LOCKED"
+  else: "UNKNOWN"
+
+proc maskSummary(mask: int; st, icCh: int): string =
+  if st == 6: return "FAIL"
+  if st == 7: return "ERR"
+  if st != 8: return "idle"
+  if mask == 0: return "Invalid (No IC)"
+  var parts: seq[string] = @[]
+  if (mask and 1) != 0: parts.add("COVID+")
+  if (mask and 2) != 0: parts.add("Flu A+")
+  if (mask and 4) != 0: parts.add("Flu B+")
+  if parts.len == 0:
+    if (mask and (1 shl icCh)) != 0: return "Negative"
+    return "Invalid"
+  parts.join(" + ")
+
 proc readInputBytes(id: string): Future[seq[byte]] {.async.} =
   let el = byId(id)
   if el == nil or not jsHasFile(el):
@@ -82,24 +321,352 @@ proc readInputBytes(id: string): Future[seq[byte]] {.async.} =
     buf[i] = jsUint8Get(arr, i)
   return buf
 
-proc validateInputIfPresent(id: string; kind: PayloadKind): Future[tuple[present: bool, bytes: seq[byte]]] {.async.} =
+proc validateInputOrSynth(app: UiApp; id: string; kind: PayloadKind;
+                          synthBytes: seq[byte]): Future[tuple[present: bool, bytes: seq[byte]]] {.async.} =
   let el = byId(id)
-  if el == nil or not jsHasFile(el):
-    return (false, newSeq[byte](0))
-  let bytes = await readInputBytes(id)
-  discard validatePayload(kind, bytes)
-  return (true, bytes)
+  if el != nil and jsHasFile(el):
+    let bytes = await readInputBytes(id)
+    discard validatePayload(kind, bytes)
+    return (true, bytes)
+  if app.synthLoaded and synthBytes.len > 0:
+    discard validatePayload(kind, synthBytes)
+    return (true, synthBytes)
+  return (false, newSeq[byte](0))
+
+proc renderLedArray(leds: array[3, array[3, int]]) =
+  for i in 0 ..< 3:
+    let rPwm = leds[i][0]
+    let gPwm = leds[i][1]
+    let bPwm = leds[i][2]
+    let rCss = min(255, (rPwm * 255) div 1000)
+    let gCss = min(255, (gPwm * 255) div 1000)
+    let bCss = min(255, (bPwm * 255) div 750)
+    let maxP = max(rCss, max(gCss, bCss))
+    let ga = if maxP > 0: 0.3 + 0.55 * (float(maxP) / 255.0) else: 0.0
+    jsSetLedStyle(byId("led-" & $i), rCss, gCss, bCss, ga)
+    setText("led-rgb-" & $i, "R:" & $rPwm & " G:" & $gPwm & " B:" & $bPwm)
+
+proc renderPlots(channels: seq[UiChannelTelemetry]) =
+  var swvArr = newJArray()
+  var kinArr = newJArray()
+  var maxSwvY = 70.0
+  var maxKinX = 310.0
+  var maxKinY = 65.0
+
+  for i, ch in channels:
+    if i >= 4: break
+    let col = ChanColors[i]
+    if ch.swvVoltages.len > 0 and ch.swvCurrents.len == ch.swvVoltages.len:
+      var xs = newJArray()
+      var ys = newJArray()
+      for k in 0 ..< ch.swvVoltages.len:
+        xs.add(%ch.swvVoltages[k])
+        ys.add(%ch.swvCurrents[k])
+        if ch.swvCurrents[k] > maxSwvY:
+          maxSwvY = ch.swvCurrents[k] * 1.15
+      swvArr.add(%*{"name": "CH" & $ch.channel & " " & ch.name, "color": col, "xs": xs, "ys": ys})
+
+    if ch.times.len > 0 and ch.peakCurrents.len == ch.times.len:
+      var kxs = newJArray()
+      var kys = newJArray()
+      for k in 0 ..< ch.times.len:
+        kxs.add(%ch.times[k])
+        kys.add(%ch.peakCurrents[k])
+        if ch.times[k] > maxKinX: maxKinX = ch.times[k]
+        if ch.peakCurrents[k] > maxKinY: maxKinY = ch.peakCurrents[k] * 1.15
+      kinArr.add(%*{"name": "CH" & $ch.channel & " " & ch.name, "color": col, "xs": kxs, "ys": kys})
+
+  jsDrawPlot(byId("canvas-swv"), "mV".cstring, "uA".cstring,
+             -500.0, 100.0, 0.0, maxSwvY, ($swvArr).cstring)
+  jsDrawPlot(byId("canvas-kinetics"), "sec".cstring, "Pc(uA)".cstring,
+             0.0, maxKinX, 0.0, maxKinY, ($kinArr).cstring)
+
+proc renderChanTable(channels: seq[UiChannelTelemetry]; st: int) =
+  let tbody = byId("chan-table-body")
+  if tbody == nil: return
+  if channels.len == 0:
+    jsSetHtml(tbody, "<tr><td colspan='6' class='hint'>No channel scan data yet.</td></tr>".cstring)
+    return
+  var rows = ""
+  for i, c in channels:
+    let enStr = if c.enabled: "Yes" else: "No"
+    let callStr =
+      if not c.enabled: "-"
+      elif c.positive: "<strong style='color:#ef4444'>POSITIVE</strong>"
+      elif c.swvCurrents.len > 0 and st in [6, 7, 8]: "<span style='color:#22c55e'>NEG</span>"
+      else: "<span class='hint'>-</span>"
+    rows.add(
+      "<tr><td class='mono' style='color:" & ChanColors[min(i, 3)] & "'>CH" & $c.channel & " (" & c.name & ")</td>" &
+      "<td>" & enStr & "</td>" &
+      "<td class='mono'>" & fmt2(c.pr) & "</td>" &
+      "<td class='mono'>" & fmt1(c.ct) & "</td>" &
+      "<td class='mono'>" & fmt2(c.sd) & "</td>" &
+      "<td>" & callStr & "</td></tr>"
+    )
+  jsSetHtml(tbody, rows.cstring)
+
+proc updateCartridgeVisual(app: UiApp) =
+  let sidStr = $jsGetValue(byId("sim-cartridge"))
+  let cartName =
+    case sidStr
+    of "1": "COVID / FLU"
+    of "6": "COVID 510K"
+    of "7": "COVID-19"
+    of "3": "DEMO"
+    else: "SENSOR"
+  setText("visual-cartridge-label", cartName)
+
+  var isInserted = false
+  var slotMsg = "Slot empty — ready"
+  if app.backend == sbUnicorn and app.unicorn != nil and app.unicorn.lastState.kind == JObject:
+    let s = app.unicorn.lastState
+    let st = s{"reader_status"}.getInt(4)
+    let sensorId = s{"sensor_id"}.getInt(0)
+    isInserted = (sensorId != 0) or (st in [2, 3, 6, 7, 8])
+    slotMsg =
+      if isInserted:
+        case st
+        of 2: "Sensor locked in — testing..."
+        of 3: "Sensor detected"
+        of 8: "Test complete — result on LEDs"
+        of 6, 7: "Sensor error — remove cartridge"
+        else: "Sensor in slot"
+      elif st == 11:
+        "Station locked (CMD97*)"
+      else:
+        "Slot empty — standby"
+  jsSetClass(byId("visual-cartridge"), "inserted", isInserted)
+  setText("visual-slot-status", slotMsg)
+
+proc renderLedsOnly(app: UiApp) =
+  if app.backend == sbUnicorn and app.unicorn != nil and app.unicorn.lastState.kind == JObject:
+    let lj = app.unicorn.lastState{"leds"}
+    if lj != nil and lj.kind == JArray and lj.len == 3:
+      var arr: array[3, array[3, int]]
+      for i in 0 ..< 3:
+        for c in 0 ..< 3:
+          arr[i][c] = lj[i][c].getInt(0)
+      renderLedArray(arr)
+
+proc jsSetClassName(el: Element; cls: cstring) {.importjs: "(function(e, c){ if (e) e.className = c; })(#, #)".}
+
+proc setStatusLine(id, msg, kind: string) =
+  let el = byId(id)
+  if el == nil: return
+  el.textContent = msg.cstring
+  let cls =
+    if kind == "ok": "status-line ok"
+    elif kind == "err": "status-line err"
+    else: "status-line"
+  jsSetClassName(el, cls.cstring)
+
+proc showDevView(app: UiApp; view: string) =
+  let target = if app.devMode and view == "emulator": "emulator" else: "firmware"
+  app.activeView = target
+  let onEmu = target == "emulator"
+  jsSetHidden(byId("view-firmware"), onEmu)
+  jsSetHidden(byId("view-emulator"), not onEmu)
+  let fwTab = byId("mode-tab-firmware")
+  let emuTab = byId("mode-tab-emulator")
+  jsSetClass(fwTab, "active", not onEmu)
+  jsSetClass(emuTab, "active", onEmu)
+  jsSetAttr(fwTab, "aria-selected".cstring, (if not onEmu: "true" else: "false").cstring)
+  jsSetAttr(emuTab, "aria-selected".cstring, (if onEmu: "true" else: "false").cstring)
+
+proc updateEmulatorGroup(app: UiApp) =
+  let onEmu = app.backend == sbUnicorn and app.isConnected
+  jsSetHidden(byId("mode-tabs"), not app.devMode)
+  jsSetDisabled(byId("emu-group"), not onEmu)
+  if onEmu:
+    let wireTxt = if app.isUsbMode: "USB huart2" else: "BLE huart6"
+    setStatusLine("emu-connect-status",
+      "✓ Connected to ARM Cortex-M4F emulator (" & wireTxt & " · http://127.0.0.1:8676)", "ok")
+  app.showDevView(app.activeView)
+
+proc setReaderInfo(conn, sn, mcu, s355, chip, assay, esp: string) =
+  setText("dev-info-conn", conn)
+  setText("dev-info-sn", sn)
+  setText("dev-info-mcu", mcu)
+  setText("dev-info-355", s355)
+  setText("dev-info-chip", chip)
+  setText("dev-info-assay", assay)
+  setText("dev-info-esp", esp)
+
+proc renderTelemetry(app: UiApp) =
+  app.updateEmulatorGroup()
+  app.updateCartridgeVisual()
+  if app.backend == sbUnicorn and app.unicorn != nil and app.unicorn.lastState.kind == JObject:
+    let s = app.unicorn.lastState
+    let st = s{"reader_status"}.getInt(4)
+    let mask = s{"result_bitmask"}.getInt(0)
+    let icCh = s{"ic_channel"}.getInt(3)
+    let locked = s{"locked"}.getBool(false)
+    let curStage = s{"current_stage"}.getStr("")
+    setText("sim-status-pill", "status: " & $st & " " & statusName(st))
+    setText("sim-mask-pill", "mask: 0x" & toHex(mask, 2) & " (" & maskSummary(mask, st, icCh) & ")")
+    setText("sim-lock-pill", if locked: "Locked (11)" else: "Unlocked")
+    setText("sim-stage-pill", "stage: " & (if curStage.len > 0: curStage else: "idle"))
+
+    if s.hasKey("heaters"):
+      let h = s["heaters"]
+      let hl = h{"left"}.getFloat(25.0)
+      let hr = h{"right"}.getFloat(25.0)
+      let ht = h{"top"}.getFloat(25.0)
+      let hlt = h{"left_target"}.getFloat(25.0)
+      let hrt = h{"right_target"}.getFloat(25.0)
+      let htt = h{"top_target"}.getFloat(25.0)
+      let onT = h{"on_target"}.getBool(false)
+      setText("htr-left", fmt1(hl) & " / " & fmt1(hlt) & " °C")
+      setText("htr-right", fmt1(hr) & " / " & fmt1(hrt) & " °C")
+      setText("htr-top", fmt1(ht) & " / " & fmt1(htt) & " °C")
+      setText("htr-target", $onT)
+      jsSetHeatBar(byId("htr-bar-left"), hl / 80.0 * 100.0, onT)
+      jsSetHeatBar(byId("htr-bar-right"), hr / 80.0 * 100.0, onT)
+      jsSetHeatBar(byId("htr-bar-top"), ht / 80.0 * 100.0, onT)
+
+    if s.hasKey("flash") and s.hasKey("versions"):
+      let fl = s["flash"]
+      let vs = s["versions"]
+      setText("mem-active", $fl{"active_app_bytes"}.getInt(0) & " B (" & vs{"mcu"}.getStr("?") & ")")
+      setText("mem-staging", $fl{"staging_app_bytes"}.getInt(0) & " B | flag=" & $fl{"boot_flag_p31"}.getInt(0))
+      setText("mem-configs", $fl{"assay_cfg_bytes"}.getInt(0) & " B / " & $fl{"chip_cfg_bytes"}.getInt(0) & " B")
+      let prog = app.unicorn.rxProgress()
+      let progStr = if prog.total > 0: prog.stateName & " " & $prog.got & "/" & $prog.total else: "idle"
+      setText("mem-esp", vs{"esp32"}.getStr("?") & " | " & progStr)
+
+    var chList: seq[UiChannelTelemetry] = @[]
+    if s.hasKey("channels") and s["channels"].kind == JArray:
+      for cj in s["channels"]:
+        var ct = UiChannelTelemetry(
+          channel: cj{"channel"}.getInt(0),
+          name: cj{"name"}.getStr("ch"),
+          enabled: cj{"enabled"}.getBool(false),
+          pr: cj{"pr"}.getFloat(0.0),
+          ct: cj{"ct"}.getFloat(0.0),
+          sd: cj{"sd"}.getFloat(0.0),
+          positive: cj{"positive"}.getBool(false)
+        )
+        for v in cj{"times"}: ct.times.add(v.getFloat(0.0))
+        for v in cj{"peak_currents"}: ct.peakCurrents.add(v.getFloat(0.0))
+        for v in cj{"swv_voltages"}: ct.swvVoltages.add(v.getFloat(0.0))
+        for v in cj{"swv_currents"}: ct.swvCurrents.add(v.getFloat(0.0))
+        chList.add(ct)
+    renderLedsOnly(app)
+    renderPlots(chList)
+    renderChanTable(chList, st)
+
+proc setProgress(pct: int; msg: string; ok = false) =
+  let bar = byId("wiz-progress-bar")
+  if bar != nil:
+    jsSetWidth(bar, ($pct & "%").cstring)
+  let txt = byId("wiz-progress-text")
+  if txt != nil:
+    txt.textContent = msg.cstring
+    if ok:
+      jsSetClassName(txt, "progress-text status-line ok".cstring)
+    else:
+      jsSetClassName(txt, "progress-text".cstring)
+
+proc hasCompleteStm32Bundle(app: UiApp): bool =
+  app.synthLoaded and
+    app.synthChip.len == Stm32ConfigSize and
+    app.synthAssay.len == Stm32ConfigSize and
+    app.synthApp.len == Stm32AppSize
+
+proc maxUnlockedStep(app: UiApp): int =
+  if not app.hasCompleteStm32Bundle():
+    return 1
+  if not app.isConnected:
+    return 2
+  return 3
+
+proc showWizardStep(app: UiApp; step: int) =
+  let step1Ready = app.hasCompleteStm32Bundle()
+  let step2Ready = step1Ready and app.isConnected
+  let maxStep = app.maxUnlockedStep()
+  let s = clamp(step, 1, maxStep)
+  app.wizStep = s
+  for i in 1 .. 3:
+    jsSetHidden(byId("wiz-step-" & $i), i != s)
+    let tab = byId("tab-step-" & $i)
+    jsSetClass(tab, "active", i == s)
+    jsSetAttr(tab, "aria-current".cstring, (if i == s: "step" else: "").cstring)
+
+  jsSetDisabled(byId("tab-step-1"), false)
+  jsSetDisabled(byId("tab-step-2"), not step1Ready)
+  jsSetDisabled(byId("tab-step-3"), not step2Ready)
+  jsSetDisabled(byId("btn-step1-next"), not step1Ready)
+  jsSetDisabled(byId("btn-step2-next"), not step2Ready)
+
+  jsSetClass(byId("tab-step-1"), "done", step1Ready)
+  jsSetClass(byId("tab-step-2"), "done", app.isConnected)
+
+  if s == 3:
+    var parts: seq[string] = @[]
+    if step1Ready:
+      parts.add("Firmware: verified v2.0.0 ready")
+    else:
+      parts.add("Firmware: incomplete or not selected (go to Step 1)")
+    if app.isConnected:
+      let modeTxt =
+        if app.isUsbMode:
+          "USB-C (STM32 slots)"
+        elif jsIsChecked(byId("chk-esp32")) and app.synthEsp.len > 0:
+          "Bluetooth (STM32 + Bluetooth v1.0.6 OTA)"
+        else:
+          "Bluetooth (STM32 slots)"
+      let verTxt = if app.connectedVersion.len > 0: ", currently " & app.connectedVersion else: ""
+      parts.add("Reader: connected via " & modeTxt & verTxt)
+    else:
+      parts.add("Reader: not connected (go to Step 2)")
+    setText("wiz-ready-summary", parts.join(" · "))
+
+proc bindTabClick(app: UiApp; stepNum: int) =
+  let tab = byId("tab-step-" & $stepNum)
+  if tab != nil:
+    tab.addEventListener("click".cstring, proc(ev: Event) =
+      if stepNum <= app.maxUnlockedStep():
+        app.showWizardStep(stepNum))
+
+proc updateOptionWarnings() =
+  let chkEsp = byId("chk-esp32")
+  let warnEsp = byId("warn-esp32")
+  if chkEsp != nil and warnEsp != nil:
+    jsSetDisplay(warnEsp, (if not jsIsChecked(chkEsp): "block" else: "none").cstring)
+
+  let chkRelock = byId("chk-relock")
+  let warnRelock = byId("warn-relock")
+  if chkRelock != nil and warnRelock != nil:
+    jsSetDisplay(warnRelock, (if jsIsChecked(chkRelock): "block" else: "none").cstring)
+
+proc setDevMode(app: UiApp; on: bool) =
+  app.devMode = on
+  jsBodyClass("dev-mode".cstring, on)
+  let btn = byId("btn-toggle-dev")
+  if btn != nil:
+    btn.textContent = (if on: "Developer Mode: On" else: "Developer Mode: Off").cstring
+    jsSetAttr(btn, "aria-pressed".cstring, (if on: "true" else: "false").cstring)
+  if on:
+    jsSetAttr(byId("log-disclosure"), "open".cstring, "open".cstring)
+  updateOptionWarnings()
+  app.updateEmulatorGroup()
 
 proc attachDisconnectHandler(app: UiApp) =
   let cap = app
   app.active.onDisconnect(proc() =
     cap.isConnected = false
+    cap.backend = sbNone
     setText("conn-status", "Disconnected")
+    setReaderInfo("—", "—", "—", "—", "—", "—", "—")
+    setStatusLine("post-update-version", "", "")
+    setStatusLine("emu-connect-status", "", "")
+    showWizardStep(cap, cap.wizStep)
+    renderTelemetry(cap)
     appendLog(if cap.isUsbMode: "[USB] Disconnected" else: "[BLE] Disconnected"))
 
 proc probeDeviceInfo(app: UiApp) {.async.} =
   if not app.isConnected or app.active == nil:
-    raise newException(TransportError, "Not connected. Connect via Bluetooth or USB-C first.")
+    raise newException(TransportError, "Not connected. Please connect your reader in Step 2 first.")
   let proto = newStm32Protocol(app.active, initSppCodec())
   proto.log = appendLog
   await proto.start()
@@ -118,13 +685,39 @@ proc probeDeviceInfo(app: UiApp) {.async.} =
   let s355 = v{"aducm355_version"}.getStr("?")
   let chip = v{"chip_config_version"}.getStr("?")
   let assay = v{"assay_manager_version"}.getStr("?")
-  var summary = "Reader SN: " & sn & " | MCU FW: " & mcu &
-                " | 355 FW: " & s355 & " | Chip Config: " & chip &
-                " | Assay Mgr: " & assay
+  app.connectedVersion = mcu
+
+  let connLabel =
+    if app.backend == sbUnicorn: "Emulator (" & (if app.isUsbMode: "USB huart2" else: "BLE huart6") & ")"
+    elif app.isUsbMode: "USB-C"
+    else: "Bluetooth"
+  setReaderInfo(connLabel, sn, mcu, s355, chip, assay, if espV.len > 0: espV else: "—")
+
+  var techSummary = "Reader SN: " & sn & " | MCU FW: " & mcu &
+                    " | 355 FW: " & s355 & " | Chip Config: " & chip &
+                    " | Assay Mgr: " & assay
   if espV.len > 0:
-    summary.add(" | ESP32 BLE: " & espV)
-  setText("device-info", summary)
-  appendLog("[INFO] " & summary)
+    techSummary.add(" | ESP32 BLE: " & espV)
+  appendLog("[INFO] " & techSummary)
+
+  let friendly =
+    if app.devMode:
+      techSummary
+    else:
+      let note =
+        if mcu == "v2.0.0" and chip == "v2.0.0-gen2.2" and assay == "v2.0.0-gen2.2":
+          "Already up to date!"
+        else:
+          "Ready to update to v2.0.0"
+      "Connected to reader " & sn & " — current firmware: " & mcu & " (" & note & ")"
+  setStatusLine("device-info", friendly, "ok")
+  var postSummary = "Device reports: Reader " & sn & " — MCU: " & mcu &
+                    " · Chip: " & chip & " · Assay: " & assay
+  if espV.len > 0:
+    postSummary.add(" · BLE: " & espV)
+  setStatusLine("post-update-version", postSummary, "ok")
+  showWizardStep(app, app.wizStep)
+  renderTelemetry(app)
 
 proc handleProbe(app: UiApp) {.async.} =
   setText("run-error", "")
@@ -138,91 +731,131 @@ proc handleProbe(app: UiApp) {.async.} =
   finally:
     jsSetDisabled(btn, false)
 
+proc setConnectButtonsDisabled(dis: bool) =
+  for id in ["btn-connect", "btn-connect-usb", "btn-connect-unicorn", "btn-connect-unicorn-emu"]:
+    jsSetDisabled(byId(id), dis)
+
+proc disconnectActiveIfNeeded(app: UiApp) {.async.} =
+  if app.isConnected and app.active != nil:
+    await app.active.disconnect()
+    app.isConnected = false
+    app.backend = sbNone
+    setStatusLine("emu-connect-status", "", "")
+    app.updateEmulatorGroup()
+
 proc handleConnectBle(app: UiApp) {.async.} =
   setText("run-error", "")
   setText("device-info", "")
-  let btn = byId("btn-connect")
-  let usbBtn = byId("btn-connect-usb")
-  jsSetDisabled(btn, true)
-  jsSetDisabled(usbBtn, true)
+  setConnectButtonsDisabled(true)
   try:
-    if app.isConnected and app.active != nil:
-      await app.active.disconnect()
-      app.isConnected = false
+    await disconnectActiveIfNeeded(app)
     appendLog("[BLE] Opening browser device chooser...")
     await app.ble.requestDevice()
     appendLog("[BLE] Connecting GATT + discovering 0xABF0 characteristics...")
     await app.ble.connect()
     app.active = app.ble
+    app.backend = sbNone
     app.isUsbMode = false
     app.isConnected = true
+    app.updateEmulatorGroup()
     app.attachDisconnectHandler()
     let name = app.ble.deviceName()
     let wr = app.ble.supportsWriteResponse(Abf1)
     setText("conn-status", "BLE: " & (if name.len > 0: name else: "Metrix Reader"))
+    setStatusLine("device-info", "Connected via Bluetooth (" & (if name.len > 0: name else: "Metrix Reader") & ")", "ok")
+    showWizardStep(app, app.wizStep)
     appendLog("[BLE] Connected to " & (if name.len > 0: name else: "Metrix Reader") &
               " (ABF1 withResponse=" & $wr & ")")
     try:
       await app.probeDeviceInfo()
     except CatchableError as e:
       appendLog("[WARN] Auto-probe skipped: " & e.msg)
-  except TransportError as e:
-    app.isConnected = false
-    setText("conn-status", "Disconnected")
-    setText("run-error", "[TransportError] " & e.msg)
-    appendLog("[ERROR:TransportError] " & e.msg)
   except CatchableError as e:
     app.isConnected = false
     setText("conn-status", "Disconnected")
+    setStatusLine("device-info", e.msg, "err")
     setText("run-error", "[Error] " & e.msg)
     appendLog("[ERROR] " & e.msg)
   finally:
-    jsSetDisabled(btn, false)
-    jsSetDisabled(usbBtn, false)
+    setConnectButtonsDisabled(false)
 
 proc handleConnectUsb(app: UiApp) {.async.} =
   setText("run-error", "")
   setText("device-info", "")
-  let btn = byId("btn-connect")
-  let usbBtn = byId("btn-connect-usb")
-  jsSetDisabled(btn, true)
-  jsSetDisabled(usbBtn, true)
+  setConnectButtonsDisabled(true)
   try:
-    if app.isConnected and app.active != nil:
-      await app.active.disconnect()
-      app.isConnected = false
+    await disconnectActiveIfNeeded(app)
     appendLog("[USB] Opening browser serial port chooser (select USB Serial / CH340)...")
     await app.usb.requestDevice()
     appendLog("[USB] Probing STM32 USART2 (460800 -> 115200 8N1)...")
     await app.usb.connect()
     app.active = app.usb
+    app.backend = sbNone
     app.isUsbMode = true
     app.isConnected = true
+    app.updateEmulatorGroup()
     app.attachDisconnectHandler()
     let label = app.usb.deviceName()
     setText("conn-status", "USB-C: " & label & " @ " & $app.usb.baudRate & " baud")
+    setStatusLine("device-info", "Connected via USB-C (" & label & ")", "ok")
+    showWizardStep(app, app.wizStep)
     appendLog("[USB] Connected to " & label & " at " & $app.usb.baudRate & " 8N1")
     try:
       await app.probeDeviceInfo()
     except CatchableError as e:
       appendLog("[WARN] Auto-probe skipped: " & e.msg)
-  except TransportError as e:
-    app.isConnected = false
-    setText("conn-status", "Disconnected")
-    setText("run-error", "[TransportError] " & e.msg)
-    appendLog("[ERROR:TransportError] " & e.msg)
   except CatchableError as e:
     app.isConnected = false
     setText("conn-status", "Disconnected")
+    setStatusLine("device-info", e.msg, "err")
     setText("run-error", "[Error] " & e.msg)
     appendLog("[ERROR] " & e.msg)
   finally:
-    jsSetDisabled(btn, false)
-    jsSetDisabled(usbBtn, false)
+    setConnectButtonsDisabled(false)
 
-proc verifyEsp32AfterReboot(t: WebBleTransport) {.async.} =
-  appendLog("[ESP32] Waiting reboot grace (" & $DefaultRebootGraceMs & " ms) before reconnect...")
-  await sleepMs(DefaultRebootGraceMs)
+proc handleConnectUnicorn(app: UiApp) {.async.} =
+  setText("run-error", "")
+  setText("device-info", "")
+  setStatusLine("emu-connect-status", "Connecting to emulator...", "")
+  setConnectButtonsDisabled(true)
+  try:
+    await disconnectActiveIfNeeded(app)
+    if app.unicorn == nil:
+      app.unicorn = newUnicornBridgeTransport("http://127.0.0.1:8676")
+    let cap = app
+    app.unicorn.onStateChange = proc() = renderTelemetry(cap)
+    app.unicorn.onSerialLog = proc(msg: string) = appendLog("[STM32 UART] " & msg)
+    appendLog("[UNICORN] Connecting to http://127.0.0.1:8676 ...")
+    await app.unicorn.connect()
+    app.active = app.unicorn
+    app.backend = sbUnicorn
+    app.isUsbMode = not app.unicorn.bleMode
+    app.isConnected = true
+    jsSetChecked(byId("sim-ble-mode"), app.unicorn.bleMode)
+    app.attachDisconnectHandler()
+    setText("conn-status", "Emulator (" & (if app.unicorn.bleMode: "BLE huart6" else: "USB huart2") & ")")
+    appendLog("[UNICORN] Connected to live STM32F4 ARM Cortex-M4F emulator.")
+    renderTelemetry(app)
+    showWizardStep(app, app.wizStep)
+    try:
+      await app.probeDeviceInfo()
+    except CatchableError as e:
+      appendLog("[WARN] Auto-probe skipped: " & e.msg)
+  except CatchableError as e:
+    app.isConnected = false
+    app.backend = sbNone
+    setText("conn-status", "Disconnected")
+    setStatusLine("device-info", e.msg, "err")
+    setStatusLine("emu-connect-status", e.msg, "err")
+    setText("run-error", "[EmulatorError] " & e.msg)
+    showWizardStep(app, app.wizStep)
+    appendLog("[ERROR:Emulator] " & e.msg)
+  finally:
+    setConnectButtonsDisabled(false)
+
+proc verifyEsp32AfterReboot(t: Transport; graceMs: int) {.async.} =
+  appendLog("[ESP32] Waiting reboot grace (" & $graceMs & " ms) before reconnect...")
+  await sleepMs(graceMs)
   let deadline = nowMs() + 30000.0
   var reconnected = false
   while nowMs() < deadline:
@@ -243,43 +876,63 @@ proc verifyEsp32AfterReboot(t: WebBleTransport) {.async.} =
 proc handleFlash(app: UiApp) {.async.} =
   setText("file-error", "")
   setText("run-error", "")
+  setStatusLine("post-update-version", "", "")
+  jsSetDisplay(byId("wiz-powercycle-tip"), "none".cstring)
   let flashBtn = byId("btn-flash")
+  let devFlashBtn = byId("btn-flash-dev")
   jsSetDisabled(flashBtn, true)
+  jsSetDisabled(devFlashBtn, true)
   try:
-    # 1. Pre-flight validation of all selected files BEFORE any BLE/USB check or write (§4.1).
-    let appPayload = await validateInputIfPresent("file-app", pkStm32App)
-    let assay = await validateInputIfPresent("file-assay", pkStm32AssayConfig)
-    let chip = await validateInputIfPresent("file-chip", pkStm32ChipConfig)
-    let includeEsp = jsIsChecked(byId("chk-esp32"))
-    let esp =
-      if includeEsp: await validateInputIfPresent("file-esp32", pkEsp32App)
-      else: (false, newSeq[byte](0))
+    let appPayload = await app.validateInputOrSynth("file-app", pkStm32App, app.synthApp)
+    let assay = await app.validateInputOrSynth("file-assay", pkStm32AssayConfig, app.synthAssay)
+    let chip = await app.validateInputOrSynth("file-chip", pkStm32ChipConfig, app.synthChip)
 
-    if not appPayload.present and not assay.present and not chip.present and not esp.present:
-      raise newException(PayloadError, "Select at least one firmware payload before flashing")
-    if includeEsp and not esp.present:
-      raise newException(PayloadError, "ESP32 OTA is checked, but no ESP32 .bin file is selected")
-    if includeEsp and app.isUsbMode:
+    if not (appPayload.present and assay.present and chip.present):
+      var missing: seq[string] = @[]
+      if not chip.present: missing.add("Chip Config (CMD01)")
+      if not assay.present: missing.add("Assay Config (CMD02)")
+      if not appPayload.present: missing.add("Main Application (CMD03)")
       raise newException(PayloadError,
-        "ESP32 BLE OTA (ABF5/ABF6) requires a Bluetooth connection; USB-C connects directly to the STM32")
+        "Partial updates are disallowed. Missing required STM32 files: " & missing.join(", ") &
+        ". Please select the official .ipa or all 3 STM32 .bin files together.")
+
+    let espChecked = jsIsChecked(byId("chk-esp32"))
+    var includeEsp = false
+    var esp: tuple[present: bool, bytes: seq[byte]] = (false, newSeq[byte](0))
+    if espChecked:
+      if app.isUsbMode:
+        appendLog("[ESP32] Connected over USB-C: skipping ESP32 BLE OTA (ABF5/ABF6 requires Bluetooth; updating all 3 STM32 slots).")
+      else:
+        esp = await app.validateInputOrSynth("file-esp32", pkEsp32App, app.synthEsp)
+        if not esp.present:
+          raise newException(PayloadError, "ESP32 BLE OTA is enabled, but no valid ESP32 .bin image is loaded.")
+        includeEsp = true
 
     if not app.isConnected or app.active == nil:
-      raise newException(TransportError, "Not connected. Connect via Bluetooth or USB-C first.")
+      raise newException(TransportError, "Reader not connected. Please connect your reader in Step 2 first.")
 
-    let relock = jsIsChecked(byId("chk-relock"))
+    let relock = if app.devMode: jsIsChecked(byId("chk-relock")) else: false
     let proto = newStm32Protocol(app.active, initSppCodec())
     proto.log = appendLog
 
+    let capDev = app.devMode
     let confirmCb: ConfirmCb = proc(msg: string): Future[bool] =
+      if not capDev:
+        let fut = newPromise[bool](proc(resolve: proc(v: bool)) = resolve(true))
+        return fut
       jsShowConfirm(byId("confirm-modal"), byId("confirm-msg"),
                     byId("confirm-yes"), byId("confirm-no"), msg.cstring)
+
+    let paceMs = if app.backend == sbNone: DefaultPace256Ms else: 0
+    let stepMs = if app.backend == sbNone: DefaultVersionStepMs else: 50
+    let chunkSz = if app.isUsbMode and app.backend == sbNone: 128 else: Abf1ChunkDefault
 
     var ctx = UpdateContext(
       transport: app.active,
       protocol: proto,
       payloadBytes: @[],
-      chunkSize: (if app.isUsbMode: 128 else: Abf1ChunkDefault),
-      pace256Ms: DefaultPace256Ms,
+      chunkSize: chunkSz,
+      pace256Ms: paceMs,
       confirm: confirmCb,
       log: appendLog,
       relock: relock,
@@ -289,10 +942,13 @@ proc handleFlash(app: UiApp) {.async.} =
       tSizeEcho: DefaultSizeEchoMs,
       tSuccess: DefaultSuccessMs,
       tVersionPoll: DefaultVersionPollMs,
-      tVersionStep: DefaultVersionStepMs
+      tVersionStep: stepMs
     )
 
+    setProgress(8, "Preparing reader for update...")
+
     if chip.present:
+      setProgress(20, "Updating test types (Chip Config)...")
       appendLog("[CHIP] Starting STM32 chip config update (CMD01 -> 0x08078000)...")
       ctx.payloadBytes = chip.bytes
       ctx.cfgCmd = CmdChip
@@ -302,6 +958,7 @@ proc handleFlash(app: UiApp) {.async.} =
       appendLog("[CHIP] Complete. relocked=" & $res.relocked)
 
     if assay.present:
+      setProgress(40, "Updating test procedures (Assay Config)...")
       appendLog("[ASSAY] Starting STM32 assay config update (CMD02 -> 0x08070000)...")
       ctx.payloadBytes = assay.bytes
       ctx.cfgCmd = CmdAssay
@@ -310,99 +967,569 @@ proc handleFlash(app: UiApp) {.async.} =
       let res = await runConfig(ctx)
       appendLog("[ASSAY] Complete. relocked=" & $res.relocked)
 
+    var needsPowerCycle = false
     if appPayload.present:
+      setProgress(65, "Installing main reader firmware (keep cable connected)...")
       appendLog("[APP] Starting STM32 application update (CMD03 -> staging 0x08040000)...")
       ctx.payloadBytes = appPayload.bytes
       ctx.relock = relock
       let res = await runApp(ctx)
       appendLog("[APP] Complete. Version=" & res.newVersion & " relocked=" & $res.relocked)
-      appendLog("[APP] Note: If the reader was on v1.0.1 or the version did not change automatically after CMD04*, unplug USB-C power, wait 2 seconds, plug it back in, and click Re-Probe Version.")
+      app.connectedVersion = res.newVersion
+      if res.newVersion.len > 0 and res.newVersion != "v2.0.0" and res.newVersion != "2.2.0":
+        needsPowerCycle = true
 
     if esp.present:
+      setProgress(88, "Updating Bluetooth firmware (reader will restart briefly)...")
       appendLog("[ESP32] Starting ESP32 self-OTA LAST (ABF5/ABF6)...")
       ctx.payloadBytes = esp.bytes
       await runEsp32Ota(ctx)
-      await verifyEsp32AfterReboot(app.ble)
+      let grace = if app.backend == sbNone: DefaultRebootGraceMs else: 80
+      await verifyEsp32AfterReboot(app.active, grace)
       app.isConnected = true
 
     appendLog("[DONE] All selected updates finished cleanly.")
+    if not needsPowerCycle:
+      try:
+        await app.probeDeviceInfo()
+      except CatchableError as e:
+        appendLog("[WARN] Post-update version read-back skipped: " & e.msg)
+    if needsPowerCycle:
+      jsSetDisplay(byId("wiz-powercycle-tip"), "block".cstring)
+      setProgress(95, "Transfer complete — unplug power for 2 seconds and plug back in to activate.")
+    else:
+      let reportedVer = if app.connectedVersion.len > 0: app.connectedVersion else: "unknown"
+      let doneMsg = "✓ Update complete! Reader now reports " & reportedVer & " and is ready for new Metrix tests."
+      setProgress(100, doneMsg, ok = true)
+      jsSetClass(byId("tab-step-3"), "done", true)
+    renderTelemetry(app)
   except PayloadError as e:
     setText("file-error", "[PayloadError] " & e.msg)
+    setText("run-error", e.msg)
+    setProgress(0, "")
     appendLog("[ERROR:PayloadError] " & e.msg)
   except SizeMismatch as e:
-    setText("run-error", "[SizeMismatch] " & e.msg)
+    setText("run-error", "[SizeMismatch] " & e.msg & " Unplug power for 5 seconds, reconnect with a USB-C data cable, and retry.")
     appendLog("[ERROR:SizeMismatch] " & e.msg)
   except FlashError as e:
-    setText("run-error", "[FlashError] " & e.msg)
+    setText("run-error", "[FlashError] " & e.msg & " Unplug power for 5 seconds, reconnect with a USB-C data cable, and retry.")
     appendLog("[ERROR:FlashError] " & e.msg)
   except TimeoutError as e:
-    setText("run-error", "[TimeoutError] " & e.msg)
+    setText("run-error", "[TimeoutError] " & e.msg & " Unplug power for 5 seconds, reconnect with a USB-C data cable, and retry.")
     appendLog("[ERROR:TimeoutError] " & e.msg)
   except UnexpectedReply as e:
-    setText("run-error", "[UnexpectedReply] " & e.msg)
+    setText("run-error", "[UnexpectedReply] " & e.msg & " Unplug power for 5 seconds, reconnect with a USB-C data cable, and retry.")
     appendLog("[ERROR:UnexpectedReply] " & e.msg)
   except TransportError as e:
-    setText("run-error", "[TransportError] " & e.msg)
+    setText("run-error", "[TransportError] " & e.msg & " Unplug power for 5 seconds, reconnect with a USB-C data cable, and retry.")
     appendLog("[ERROR:TransportError] " & e.msg)
   except UpdaterError as e:
-    setText("run-error", "[UpdaterError] " & e.msg)
+    setText("run-error", "[UpdaterError] " & e.msg & " Unplug power for 5 seconds, reconnect with a USB-C data cable, and retry.")
     appendLog("[ERROR:UpdaterError] " & e.msg)
   except CatchableError as e:
-    setText("run-error", "[Error] " & e.msg)
+    setText("run-error", "[Error] " & e.msg & " Unplug power for 5 seconds, reconnect with a USB-C data cable, and retry.")
     appendLog("[ERROR] " & e.msg)
   finally:
     if app.active != nil:
       app.attachDisconnectHandler()
+    renderTelemetry(app)
     jsSetDisabled(flashBtn, false)
+    jsSetDisabled(devFlashBtn, false)
 
-proc wireValidationPreview(id: string; kind: PayloadKind) =
+proc readCartConfig(): tuple[sid: int, posSet: set[0..3], posArr: seq[int],
+                             ffdOk, htrOk, peakOk, aduOk, remAfter: bool] =
+  let sidStr = $jsGetValue(byId("sim-cartridge"))
+  result.sid = (try: parseInt(sidStr) except CatchableError: 1)
+  result.posArr = @[]
+  for ch in 0 ..< 4:
+    if jsIsChecked(byId("sim-ch" & $ch)):
+      result.posSet.incl(ch)
+      result.posArr.add(ch)
+  result.ffdOk = jsIsChecked(byId("sim-ffd-ok"))
+  result.htrOk = jsIsChecked(byId("sim-heater-ok"))
+  result.peakOk = jsIsChecked(byId("sim-peak-ok"))
+  result.aduOk = jsIsChecked(byId("sim-adu-ok"))
+  result.remAfter = jsIsChecked(byId("sim-remove-after"))
+
+proc handleSimRunTest(app: UiApp) {.async.} =
+  setText("run-error", "")
+  let btn = byId("btn-sim-run-test")
+  jsSetDisabled(btn, true)
+  try:
+    if not app.isConnected or app.backend != sbUnicorn or app.unicorn == nil:
+      raise newException(TransportError, "Connect Emulator in Step 2 first.")
+    let cfg = readCartConfig()
+    let logTxt = await app.unicorn.runCartridge(
+      cfg.sid, cfg.posArr, cfg.ffdOk, cfg.htrOk, cfg.peakOk, cfg.aduOk, cfg.remAfter)
+    setText("sim-test-log", if logTxt.len > 0: logTxt else: "Emulator cartridge test executed.")
+    appendLog("[EMULATOR:TEST] ID=" & $cfg.sid & " finished.")
+    renderTelemetry(app)
+  except CatchableError as e:
+    setText("run-error", "[TestError] " & e.msg)
+    appendLog("[ERROR:SimTest] " & e.msg)
+  finally:
+    jsSetDisabled(btn, false)
+
+proc handleSimRemoveCartridge(app: UiApp) {.async.} =
+  if not app.isConnected or app.backend != sbUnicorn or app.unicorn == nil: return
+  let msg = await app.unicorn.removeCartridge()
+  setText("sim-test-log", msg)
+  renderTelemetry(app)
+
+proc handleSimLockCmd(app: UiApp; cmd: string) {.async.} =
+  if not app.isConnected or app.backend != sbUnicorn or app.unicorn == nil:
+    setText("run-error", "Connect Emulator in Step 2 first.")
+    return
+  try:
+    let proto = newStm32Protocol(app.active, initSppCodec())
+    proto.log = appendLog
+    await proto.start()
+    await proto.sendCommand(cmd)
+    if app.active.isSerial():
+      discard await proto.expectReply(@["Unlocked", "Locked", AckOk, "Cannot switch"], 3000)
+    else:
+      discard await proto.expectReply(@[AckOk, AckFlashErr], 3000)
+    await app.unicorn.pollState()
+    renderTelemetry(app)
+  except CatchableError as e:
+    setText("run-error", "[CmdError] " & e.msg)
+
+proc handleSimReset(app: UiApp) {.async.} =
+  if app.backend != sbUnicorn or app.unicorn == nil: return
+  let bleOn = jsIsChecked(byId("sim-ble-mode"))
+  await app.unicorn.resetSim(bleMode = bleOn)
+  app.isUsbMode = not bleOn
+  setText("conn-status", "Emulator (" & (if app.unicorn.bleMode: "BLE huart6" else: "USB huart2") & ")")
+  setText("sim-test-log", "Unicorn ARM Cortex-M4F cold-reset complete.")
+  renderTelemetry(app)
+
+const PresetDefs = [
+  ("preset-neg",     false, false, false, true,  "Negative (0x08) — IC only"),
+  ("preset-covid",   true,  false, false, true,  "COVID+ (0x09) — CH0 + IC"),
+  ("preset-flua",    false, true,  false, true,  "Flu A+ (0x0A) — CH1 + IC"),
+  ("preset-flub",    false, false, true,  true,  "Flu B+ (0x0C) — CH2 + IC"),
+  ("preset-co",      true,  true,  false, true,  "COVID+FluA (0x0B) — CH0 + CH1 + IC"),
+  ("preset-invalid", false, false, false, false, "Invalid (0x00) — No IC")
+]
+
+proc syncPresetHighlight() =
+  let ch0 = jsIsChecked(byId("sim-ch0"))
+  let ch1 = jsIsChecked(byId("sim-ch1"))
+  let ch2 = jsIsChecked(byId("sim-ch2"))
+  let ch3 = jsIsChecked(byId("sim-ch3"))
+  let sensorsOk = jsIsChecked(byId("sim-ffd-ok")) and jsIsChecked(byId("sim-heater-ok")) and
+                  jsIsChecked(byId("sim-peak-ok")) and jsIsChecked(byId("sim-adu-ok"))
+  var activeLabel = ""
+  for p in PresetDefs:
+    let match = sensorsOk and ch0 == p[1] and ch1 == p[2] and ch2 == p[3] and ch3 == p[4]
+    let btn = byId(p[0])
+    if btn != nil:
+      jsSetClass(btn, "active", match)
+      jsSetAttr(btn, "aria-pressed".cstring, (if match: "true" else: "false").cstring)
+    if match:
+      activeLabel = p[5]
+  if activeLabel.len > 0:
+    setText("preset-status", "Next test preset: " & activeLabel)
+  else:
+    setText("preset-status", "Next test: Custom channels / sensor fault")
+
+proc setChannelPreset(ch0, ch1, ch2, ch3: bool) =
+  jsSetChecked(byId("sim-ch0"), ch0)
+  jsSetChecked(byId("sim-ch1"), ch1)
+  jsSetChecked(byId("sim-ch2"), ch2)
+  jsSetChecked(byId("sim-ch3"), ch3)
+  jsSetChecked(byId("sim-ffd-ok"), true)
+  jsSetChecked(byId("sim-heater-ok"), true)
+  jsSetChecked(byId("sim-peak-ok"), true)
+  jsSetChecked(byId("sim-adu-ok"), true)
+  syncPresetHighlight()
+
+proc jsSetTextColor(el: Element; c: cstring) {.importjs: "(function(e, col){ if (e) e.style.color = col; })(#, #)".}
+
+proc setVerifyStatus(verifyId, text: string; ok: bool; clearErr = false) =
+  let el = byId(verifyId)
+  if el == nil: return
+  if text.len == 0:
+    el.textContent = "".cstring
+    jsSetTextColor(el, "".cstring)
+  elif ok:
+    el.textContent = ("✓ " & text).cstring
+    jsSetTextColor(el, "#3fb950".cstring)
+    if clearErr: setText("file-error", "")
+  else:
+    el.textContent = ("✗ " & text).cstring
+    jsSetTextColor(el, "#ff8080".cstring)
+
+proc inspectOneSlot(app: UiApp; fileId, verifyId: string; kind: PayloadKind;
+                    synthBytes: seq[byte]; logEach = false): Future[tuple[checked, ok: bool]] {.async.} =
+  let el = byId(fileId)
+  var bytes: seq[byte] = @[]
+  var srcTag = ""
+  if el != nil and jsHasFile(el):
+    try:
+      bytes = await readInputBytes(fileId)
+      srcTag = "file"
+    except CatchableError as e:
+      setVerifyStatus(verifyId, e.msg, false)
+      setText("file-error", "[PayloadError] " & e.msg)
+      return (true, false)
+  elif app.synthLoaded and synthBytes.len > 0:
+    bytes = synthBytes
+    srcTag = "synthetic"
+  else:
+    setVerifyStatus(verifyId, "", true)
+    return (false, true)
+
+  try:
+    let summary = inspectPayload(kind, bytes)
+    setVerifyStatus(verifyId, summary, true)
+    if logEach:
+      appendLog("[VERIFY:" & fileId & " (" & srcTag & ")] " & summary)
+    return (true, true)
+  except PayloadError as e:
+    setVerifyStatus(verifyId, e.msg, false)
+    setText("file-error", "[PayloadError] " & e.msg)
+    if logEach:
+      appendLog("[VERIFY FAIL:" & fileId & "] " & e.msg)
+    return (true, false)
+
+proc verifyAllSelectedFiles(app: UiApp; logEach = true) {.async.} =
+  setText("file-error", "")
+  let r1 = await app.inspectOneSlot("file-app", "verify-file-app", pkStm32App, app.synthApp, logEach)
+  let r2 = await app.inspectOneSlot("file-assay", "verify-file-assay", pkStm32AssayConfig, app.synthAssay, logEach)
+  let r3 = await app.inspectOneSlot("file-chip", "verify-file-chip", pkStm32ChipConfig, app.synthChip, logEach)
+  let espPresent = jsIsChecked(byId("chk-esp32")) or
+                   (byId("file-esp32") != nil and jsHasFile(byId("file-esp32"))) or
+                   app.synthEsp.len > 0
+  let r4 =
+    if espPresent:
+      await app.inspectOneSlot("file-esp32", "verify-file-esp32", pkEsp32App, app.synthEsp, logEach)
+    else:
+      setVerifyStatus("verify-file-esp32", "", true)
+      (false, true)
+
+  var count = 0
+  for r in [r1, r2, r3, r4]:
+    if r.checked: inc count
+  let allOk = r1.ok and r2.ok and r3.ok and r4.ok
+  let allStm32 = app.hasCompleteStm32Bundle()
+
+  if logEach:
+    let stEl = byId("synth-status")
+    if count == 0:
+      setText("synth-status", "No firmware files selected yet.")
+      jsSetTextColor(stEl, "#ff8080".cstring)
+      setText("file-error", "No firmware files selected yet.")
+    elif not allOk:
+      setText("synth-status", "✗ Verification failed — check red slot errors below.")
+      jsSetTextColor(stEl, "#ff8080".cstring)
+    elif not allStm32:
+      let msg = "✗ Incomplete STM32 set (" & $count & " valid slot(s), but Chip + Assay + Main App are all required together)."
+      setText("synth-status", msg)
+      jsSetTextColor(stEl, "#ff8080".cstring)
+      setText("file-error", msg)
+    else:
+      let msg = "✓ Verified " & $count & " firmware slot(s): headers, sizes & SHA-256 valid."
+      setText("synth-status", msg)
+      jsSetTextColor(stEl, "#3fb950".cstring)
+      appendLog("[VERIFY] " & msg)
+
+proc jsToBytes(u8: JsObject): seq[byte] =
+  let n = jsUint8Len(u8)
+  result = newSeq[byte](n)
+  for i in 0 ..< n:
+    result[i] = jsUint8Get(u8, i)
+
+proc handleBundleInput(app: UiApp) {.async.} =
+  setStatusLine("bundle-status", "Checking firmware files...", "")
+  setText("file-error", "")
+  setText("synth-status", "")
+  try:
+    let items = await jsExtractBundleFiles(byId("file-bundle"))
+    let cnt = jsJsLen(items)
+    if cnt == 0:
+      setStatusLine("bundle-status", "", "")
+      return
+    app.synthApp = @[]
+    app.synthAssay = @[]
+    app.synthChip = @[]
+    app.synthEsp = @[]
+    app.synthLoaded = false
+    for fid in ["file-app", "file-assay", "file-chip", "file-esp32"]:
+      jsClearFileOnInput(byId(fid))
+    for vid in ["verify-file-app", "verify-file-assay", "verify-file-chip", "verify-file-esp32"]:
+      setVerifyStatus(vid, "", true)
+
+    var matched = 0
+    for i in 0 ..< cnt:
+      let name = $jsItemName(items, i)
+      let rawBytes = jsItemBytes(items, i)
+      let bytes = jsToBytes(rawBytes)
+      if bytes.len == Stm32AppSize:
+        discard validatePayload(pkStm32App, bytes)
+        app.synthApp = bytes
+        jsSetFileOnInput(byId("file-app"), name.cstring, rawBytes)
+        inc matched
+      elif bytes.len == Stm32ConfigSize:
+        var matchedCfg = false
+        try:
+          discard validatePayload(pkStm32ChipConfig, bytes)
+          app.synthChip = bytes
+          jsSetFileOnInput(byId("file-chip"), name.cstring, rawBytes)
+          matchedCfg = true
+          inc matched
+        except PayloadError:
+          discard
+        if not matchedCfg:
+          discard validatePayload(pkStm32AssayConfig, bytes)
+          app.synthAssay = bytes
+          jsSetFileOnInput(byId("file-assay"), name.cstring, rawBytes)
+          inc matched
+      elif bytes.len >= 512 and bytes[0] == EspMagic:
+        discard validatePayload(pkEsp32App, bytes)
+        app.synthEsp = bytes
+        jsSetFileOnInput(byId("file-esp32"), name.cstring, rawBytes)
+        inc matched
+      else:
+        appendLog("[BUNDLE] Skipped unrecognized file " & name & " (" & $bytes.len & " B)")
+
+    if matched == 0:
+      raise newException(PayloadError,
+        "No valid Metrix firmware files were found inside that selection.")
+
+    let allStm32Ready =
+      app.synthChip.len == Stm32ConfigSize and
+      app.synthAssay.len == Stm32ConfigSize and
+      app.synthApp.len == Stm32AppSize
+
+    await verifyAllSelectedFiles(app, logEach = false)
+
+    if not allStm32Ready:
+      app.synthLoaded = false
+      var missing: seq[string] = @[]
+      if app.synthChip.len == 0: missing.add("Chip Config")
+      if app.synthAssay.len == 0: missing.add("Assay Config")
+      if app.synthApp.len == 0: missing.add("Main Firmware")
+      let errMsg = "Incomplete selection: missing " & missing.join(", ") &
+                   ". Select the .ipa file or all 3 STM32 .bin files together (partial flashing is disallowed)."
+      setStatusLine("bundle-status", "✗ " & errMsg, "err")
+      setText("file-error", errMsg)
+      setText("synth-status", "✗ " & errMsg)
+      jsSetTextColor(byId("synth-status"), "#ff8080".cstring)
+      showWizardStep(app, app.wizStep)
+      appendLog("[ERROR:Bundle] " & errMsg)
+      return
+
+    app.synthLoaded = true
+    var foundParts: seq[string] = @["Chip config", "Assay config", "Main firmware"]
+    if app.synthEsp.len > 0:
+      foundParts.add("Bluetooth firmware")
+
+    let statusMsg = "✓ Official firmware verified & ready (" & foundParts.join(", ") & ")."
+    setStatusLine("bundle-status", statusMsg, "ok")
+    setText("synth-status", "✓ Pre-filled " & $foundParts.len & " verified slot(s) from bundle.")
+    jsSetTextColor(byId("synth-status"), "#3fb950".cstring)
+    appendLog("[BUNDLE] " & statusMsg)
+    showWizardStep(app, app.wizStep)
+  except CatchableError as e:
+    app.synthLoaded = false
+    setStatusLine("bundle-status", "✗ " & e.msg, "err")
+    showWizardStep(app, app.wizStep)
+    appendLog("[ERROR:Bundle] " & e.msg)
+
+proc wireValidationPreview(app: UiApp; id, verifyId: string; kind: PayloadKind) =
   let el = byId(id)
   if el != nil:
     el.addEventListener("change".cstring, proc(ev: Event) =
       proc checkOne() {.async.} =
         setText("file-error", "")
-        try:
-          discard await validateInputIfPresent(id, kind)
-        except PayloadError as e:
-          setText("file-error", "[PayloadError] " & e.msg)
+        var valid = false
+        var loaded: seq[byte] = @[]
+        if jsHasFile(el):
+          try:
+            loaded = await readInputBytes(id)
+            let summary = inspectPayload(kind, loaded)
+            setVerifyStatus(verifyId, summary, true)
+            appendLog("[VERIFY:" & id & " (file)] " & summary)
+            valid = true
+          except CatchableError as e:
+            setVerifyStatus(verifyId, e.msg, false)
+            setText("file-error", "[PayloadError] " & e.msg)
+            appendLog("[VERIFY FAIL:" & id & "] " & e.msg)
+        else:
+          setVerifyStatus(verifyId, "", true)
+
+        case kind
+        of pkStm32App: app.synthApp = (if valid: loaded else: @[])
+        of pkStm32AssayConfig: app.synthAssay = (if valid: loaded else: @[])
+        of pkStm32ChipConfig: app.synthChip = (if valid: loaded else: @[])
+        of pkEsp32App: app.synthEsp = (if valid: loaded else: @[])
+        else: discard
+
+        app.synthLoaded =
+          app.synthChip.len == Stm32ConfigSize and
+          app.synthAssay.len == Stm32ConfigSize and
+          app.synthApp.len == Stm32AppSize
+        if app.synthLoaded:
+          setStatusLine("bundle-status", "✓ STM32 firmware slots verified & ready.", "ok")
+        else:
+          setStatusLine("bundle-status", "", "")
+        app.showWizardStep(app.wizStep)
       discard checkOne())
 
 proc startUi*(t: WebBleTransport) =
   let app = UiApp(ble: t, usb: newWebSerialTransport(), active: nil,
-                  isConnected: false, isUsbMode: false)
+                  backend: sbNone, isConnected: false, isUsbMode: false,
+                  devMode: jsHasDevQueryParam(), activeView: "firmware", wizStep: 1)
 
-  let btnConnect = byId("btn-connect")
-  if btnConnect != nil:
-    btnConnect.addEventListener("click".cstring, proc(ev: Event) =
+  if not jsHasBrowserApis():
+    jsSetDisplay(byId("platform-banner"), "block".cstring)
+
+  app.setDevMode(app.devMode)
+  app.showWizardStep(1)
+  jsSetChecked(byId("sim-ble-mode"), true)
+  app.updateCartridgeVisual()
+  app.updateEmulatorGroup()
+
+  if byId("btn-toggle-dev") != nil:
+    byId("btn-toggle-dev").addEventListener("click".cstring, proc(ev: Event) =
+      app.setDevMode(not app.devMode))
+  if byId("mode-tab-firmware") != nil:
+    byId("mode-tab-firmware").addEventListener("click".cstring, proc(ev: Event) =
+      app.showDevView("firmware"))
+  if byId("mode-tab-emulator") != nil:
+    byId("mode-tab-emulator").addEventListener("click".cstring, proc(ev: Event) =
+      app.showDevView("emulator"))
+
+  for stepIdx in 1 .. 3:
+    app.bindTabClick(stepIdx)
+  if byId("btn-step1-next") != nil:
+    byId("btn-step1-next").addEventListener("click".cstring, proc(ev: Event) =
+      if 2 <= app.maxUnlockedStep(): app.showWizardStep(2))
+  if byId("btn-step2-back") != nil:
+    byId("btn-step2-back").addEventListener("click".cstring, proc(ev: Event) =
+      app.showWizardStep(1))
+  if byId("btn-step2-next") != nil:
+    byId("btn-step2-next").addEventListener("click".cstring, proc(ev: Event) =
+      if 3 <= app.maxUnlockedStep(): app.showWizardStep(3))
+  if byId("btn-step3-back") != nil:
+    byId("btn-step3-back").addEventListener("click".cstring, proc(ev: Event) =
+      app.showWizardStep(2))
+
+  if byId("file-bundle") != nil:
+    byId("file-bundle").addEventListener("change".cstring, proc(ev: Event) =
+      discard handleBundleInput(app))
+
+  if byId("btn-connect") != nil:
+    byId("btn-connect").addEventListener("click".cstring, proc(ev: Event) =
       discard handleConnectBle(app))
-
-  let btnUsb = byId("btn-connect-usb")
-  if btnUsb != nil:
-    btnUsb.addEventListener("click".cstring, proc(ev: Event) =
+  if byId("btn-connect-usb") != nil:
+    byId("btn-connect-usb").addEventListener("click".cstring, proc(ev: Event) =
       discard handleConnectUsb(app))
-
-  let btnProbe = byId("btn-probe")
-  if btnProbe != nil:
-    btnProbe.addEventListener("click".cstring, proc(ev: Event) =
+  if byId("btn-connect-unicorn") != nil:
+    byId("btn-connect-unicorn").addEventListener("click".cstring, proc(ev: Event) =
+      discard handleConnectUnicorn(app))
+  if byId("btn-connect-unicorn-emu") != nil:
+    byId("btn-connect-unicorn-emu").addEventListener("click".cstring, proc(ev: Event) =
+      discard handleConnectUnicorn(app))
+  if byId("btn-probe") != nil:
+    byId("btn-probe").addEventListener("click".cstring, proc(ev: Event) =
       discard handleProbe(app))
-
-  let btnFlash = byId("btn-flash")
-  if btnFlash != nil:
-    btnFlash.addEventListener("click".cstring, proc(ev: Event) =
+  if byId("btn-dev-probe") != nil:
+    byId("btn-dev-probe").addEventListener("click".cstring, proc(ev: Event) =
+      discard handleProbe(app))
+  if byId("btn-flash") != nil:
+    byId("btn-flash").addEventListener("click".cstring, proc(ev: Event) =
       discard handleFlash(app))
-
-  let btnClear = byId("btn-clear-log")
-  if btnClear != nil:
-    btnClear.addEventListener("click".cstring, proc(ev: Event) =
+  if byId("btn-flash-dev") != nil:
+    byId("btn-flash-dev").addEventListener("click".cstring, proc(ev: Event) =
+      discard handleFlash(app))
+  if byId("btn-clear-log") != nil:
+    byId("btn-clear-log").addEventListener("click".cstring, proc(ev: Event) =
       setText("log", ""))
 
-  let chkEsp = byId("chk-esp32")
-  let fileEsp = byId("file-esp32")
-  if chkEsp != nil and fileEsp != nil:
-    chkEsp.addEventListener("change".cstring, proc(ev: Event) =
-      jsSetDisabled(fileEsp, not jsIsChecked(chkEsp)))
+  if byId("btn-verify-files") != nil:
+    byId("btn-verify-files").addEventListener("click".cstring, proc(ev: Event) =
+      discard verifyAllSelectedFiles(app, logEach = true))
 
-  wireValidationPreview("file-app", pkStm32App)
-  wireValidationPreview("file-assay", pkStm32AssayConfig)
-  wireValidationPreview("file-chip", pkStm32ChipConfig)
-  wireValidationPreview("file-esp32", pkEsp32App)
+  if byId("chk-esp32") != nil:
+    byId("chk-esp32").addEventListener("change".cstring, proc(ev: Event) =
+      updateOptionWarnings()
+      app.showWizardStep(app.wizStep))
+  if byId("chk-relock") != nil:
+    byId("chk-relock").addEventListener("change".cstring, proc(ev: Event) =
+      updateOptionWarnings())
+  if byId("sim-cartridge") != nil:
+    byId("sim-cartridge").addEventListener("change".cstring, proc(ev: Event) =
+      app.updateCartridgeVisual())
+
+  if byId("btn-sim-run-test") != nil:
+    byId("btn-sim-run-test").addEventListener("click".cstring, proc(ev: Event) =
+      discard handleSimRunTest(app))
+  if byId("btn-sim-remove-cart") != nil:
+    byId("btn-sim-remove-cart").addEventListener("click".cstring, proc(ev: Event) =
+      discard handleSimRemoveCartridge(app))
+  if byId("btn-sim-unlock") != nil:
+    byId("btn-sim-unlock").addEventListener("click".cstring, proc(ev: Event) =
+      discard handleSimLockCmd(app, CmdUnlock))
+  if byId("btn-sim-lock") != nil:
+    byId("btn-sim-lock").addEventListener("click".cstring, proc(ev: Event) =
+      discard handleSimLockCmd(app, CmdLock))
+  if byId("btn-sim-reset") != nil:
+    byId("btn-sim-reset").addEventListener("click".cstring, proc(ev: Event) =
+      discard handleSimReset(app))
+
+  if byId("sim-ble-mode") != nil:
+    byId("sim-ble-mode").addEventListener("change".cstring, proc(ev: Event) =
+      if app.backend != sbNone:
+        discard handleSimReset(app))
+
+  if byId("preset-neg") != nil:
+    byId("preset-neg").addEventListener("click".cstring, proc(ev: Event) =
+      setChannelPreset(false, false, false, true))
+  if byId("preset-covid") != nil:
+    byId("preset-covid").addEventListener("click".cstring, proc(ev: Event) =
+      setChannelPreset(true, false, false, true))
+  if byId("preset-flua") != nil:
+    byId("preset-flua").addEventListener("click".cstring, proc(ev: Event) =
+      setChannelPreset(false, true, false, true))
+  if byId("preset-flub") != nil:
+    byId("preset-flub").addEventListener("click".cstring, proc(ev: Event) =
+      setChannelPreset(false, false, true, true))
+  if byId("preset-co") != nil:
+    byId("preset-co").addEventListener("click".cstring, proc(ev: Event) =
+      setChannelPreset(true, true, false, true))
+  if byId("preset-invalid") != nil:
+    byId("preset-invalid").addEventListener("click".cstring, proc(ev: Event) =
+      setChannelPreset(false, false, false, false))
+  for cid in ["sim-ch0", "sim-ch1", "sim-ch2", "sim-ch3",
+              "sim-ffd-ok", "sim-heater-ok", "sim-peak-ok", "sim-adu-ok"]:
+    let cb = byId(cid)
+    if cb != nil:
+      cb.addEventListener("change".cstring, proc(ev: Event) =
+        syncPresetHighlight())
+  syncPresetHighlight()
+
+  wireValidationPreview(app, "file-app", "verify-file-app", pkStm32App)
+  wireValidationPreview(app, "file-assay", "verify-file-assay", pkStm32AssayConfig)
+  wireValidationPreview(app, "file-chip", "verify-file-chip", pkStm32ChipConfig)
+  wireValidationPreview(app, "file-esp32", "verify-file-esp32", pkEsp32App)
+
+  # Initialize empty plots & poll emulator LED/stage animations every 200ms (~30 STM32 LED ticks/sec)
+  renderPlots(@[])
+  discard jsSetInterval(proc() =
+    app.ledTick += 6
+    if not app.isConnected: return
+    if app.backend == sbUnicorn and app.unicorn != nil:
+      let st = if app.unicorn.lastState.kind == JObject: app.unicorn.lastState{"reader_status"}.getInt(4) else: 4
+      if st in [2, 3, 6, 7, 8, 9] and not app.unicornPolling:
+        app.unicornPolling = true
+        proc stepPoll() {.async.} =
+          try:
+            await app.unicorn.pollState()
+          except CatchableError:
+            discard
+          finally:
+            app.unicornPolling = false
+        discard stepPoll()
+  , 200)

@@ -74,10 +74,10 @@ suite "Stm32Protocol":
     waitFor p.start()
     t.onWrite = proc(uuid, s: string) =
       if s == "CMD17*":
-        t.push("^R211123B001425/v2.0.0/2.2.0/v2.0.0/v2.0.0/822-00011^...\r\n")
+        t.push("^R000000B001234/v2.0.0/2.2.0/v2.0.0/v2.0.0/822-00011^...\r\n")
         t.push("ACK01")
     let v = waitFor p.version(500)
-    check v["reader_sn"].getStr == "R211123B001425"
+    check v["reader_sn"].getStr == "R000000B001234"
     check v["mcu_firmware_version"].getStr == "v2.0.0"
     check v["chip_config_version"].getStr == "v2.0.0"
     check v["assay_manager_version"].getStr == "v2.0.0"
@@ -91,15 +91,15 @@ suite "Stm32Protocol":
         t.push("Unknown OTA request\r\n")
       elif s == "CMD10*":
         t.push("Command received: CMD10\r\n")
-        t.push("PCBA - SN: B2021226001746\r\n")
-        t.push("Reader - SN: R211123B001425\r\n")
+        t.push("PCBA - SN: B0000000001234\r\n")
+        t.push("Reader - SN: R000000B001234\r\n")
         t.push("MCU Firmware Version: v1.0.1\r\n")
         t.push("355 Firmware Version: 2.2.0\r\n")
         t.push("Chip Config Version: v1.0.1\r\n")
         t.push("Assay Manager Version: v1.0.1\r\n")
         t.push("Device meta data report done!\r\n")
     let v = waitFor p.version(500)
-    check v["reader_sn"].getStr == "R211123B001425"
+    check v["reader_sn"].getStr == "R000000B001234"
     check v["mcu_firmware_version"].getStr == "v1.0.1"
     check v["chip_config_version"].getStr == "v1.0.1"
     check v["assay_manager_version"].getStr == "v1.0.1"

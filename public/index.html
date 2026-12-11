@@ -6,213 +6,1098 @@
   <title>Metrix Reader Gen 2 Firmware Updater</title>
   <style>
     :root {
-      color-scheme: dark;
-      --bg: #121212;
-      --card: #1c1c1e;
-      --border: #333338;
-      --text: #e8e8ea;
-      --muted: #a0a0a8;
-      --warn-bg: #2a1f0d;
-      --warn-border: #d9822b;
-      --err-bg: #2d1416;
-      --err-border: #e05252;
-      --accent: #4c8bf5;
-      --danger: #d94c4c;
+      color-scheme: light dark;
+      --bg: #faf9f5;
+      --surface: #f0efe9;
+      --surface-alt: #e6e4dc;
+      --text: #18181b;
+      --muted: #52525b;
+      --border: #d4d4d8;
+      --accent: #1d4ed8;
+      --accent-hover: #1e40af;
+      --accent-text: #ffffff;
+      --ok: #15803d;
+      --ok-bg: #ecfdf3;
+      --err: #b91c1c;
+      --err-bg: #fef2f2;
+      --warn: #92400e;
+      --warn-bg: #fffbeb;
+      --code-bg: #eae8e1;
+      --bezel: #181a20;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #121316;
+        --surface: #1b1c21;
+        --surface-alt: #24262e;
+        --text: #f0f0f3;
+        --muted: #a1a1aa;
+        --border: #2e3038;
+        --accent: #3b82f6;
+        --accent-hover: #2563eb;
+        --accent-text: #ffffff;
+        --ok: #4ade80;
+        --ok-bg: #0f291a;
+        --err: #f87171;
+        --err-bg: #2d1416;
+        --warn: #fbbf24;
+        --warn-bg: #2a1f0d;
+        --code-bg: #23252d;
+        --bezel: #0d0e12;
+      }
     }
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      padding: 24px 16px 48px;
+      padding: 28px 20px 64px;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 1.0625rem;
+      line-height: 1.65;
       background: var(--bg);
       color: var(--text);
-      line-height: 1.5;
     }
-    main { max-width: 820px; margin: 0 auto; }
-    h1 { margin: 0 0 8px; font-size: 1.5rem; }
-    h2 { margin: 0 0 12px; font-size: 1.1rem; }
-    p.sub { margin: 0 0 20px; color: var(--muted); }
-    .banner {
-      background: var(--warn-bg);
-      border: 1px solid var(--warn-border);
-      border-radius: 8px;
-      padding: 12px 16px;
-      margin-bottom: 16px;
-      font-size: 0.94rem;
+    .app-shell {
+      max-width: 660px;
+      margin: 0 auto;
+      transition: max-width 150ms ease;
     }
-    .banner.danger {
-      background: var(--err-bg);
-      border-color: var(--err-border);
+    body.dev-mode .app-shell {
+      max-width: 980px;
     }
-    .card {
-      background: var(--card);
+    main { min-width: 0; }
+    .dev-only { display: none; }
+    body.dev-mode .dev-only {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .mode-tabs {
+      display: flex;
+      gap: 6px;
+      border-bottom: 1px solid var(--border);
+      margin: 0 0 22px;
+      padding-bottom: 10px;
+    }
+    .mode-tabs[hidden], #view-firmware[hidden], #view-emulator[hidden] {
+      display: none;
+    }
+    .mode-tab {
+      background: transparent;
+      color: var(--muted);
       border: 1px solid var(--border);
       border-radius: 8px;
-      padding: 16px;
-      margin-bottom: 16px;
+      padding: 8px 18px;
+      min-height: 40px;
+      font-size: 0.94rem;
+      font-weight: 600;
+      cursor: pointer;
     }
-    .row {
+    .mode-tab:hover { color: var(--text); border-color: var(--muted); }
+    .mode-tab.active {
+      background: var(--accent);
+      color: var(--accent-text);
+      border-color: var(--accent);
+    }
+    .dev-two-col {
+      display: none;
+      margin-top: 28px;
+      padding-top: 22px;
+      border-top: 1px solid var(--border);
+    }
+    body.dev-mode .dev-two-col {
+      display: grid;
+      grid-template-columns: 320px minmax(0, 1fr);
+      gap: 18px;
+      align-items: start;
+    }
+    .emu-grid {
+      display: grid;
+      grid-template-columns: 360px minmax(0, 1fr);
+      gap: 20px;
+      align-items: start;
+    }
+    .emu-col {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      min-width: 0;
+    }
+    @media (max-width: 840px) {
+      body.dev-mode .dev-two-col,
+      .emu-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; }
+    }
+    :focus-visible {
+      outline: 3px solid var(--accent);
+      outline-offset: 2px;
+    }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.9em;
+      background: var(--code-bg);
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      border: 0;
+    }
+
+    /* Minimal Header */
+    .topbar {
+      grid-column: 1 / -1;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 4px;
+    }
+    .topbar h1 {
+      margin: 0;
+      font-size: 1.55rem;
+      line-height: 1.25;
+      letter-spacing: -0.01em;
+    }
+    .dev-toggle {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      min-height: 36px;
+      padding: 6px 12px;
+      font-size: 0.85rem;
+      font-weight: 500;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .dev-toggle:hover { color: var(--text); border-color: var(--muted); }
+    body.dev-mode .dev-toggle {
+      background: var(--surface);
+      color: var(--text);
+      border-color: var(--accent);
+    }
+
+    /* Browser warning (only shown when needed) */
+    .notice {
+      padding: 12px 16px;
+      border-radius: 8px;
+      margin-bottom: 24px;
+      font-size: 0.95rem;
+    }
+    .notice.warn { background: var(--warn-bg); color: var(--text); border-left: 4px solid var(--warn); }
+    .notice.err { background: var(--err-bg); color: var(--err); border-left: 4px solid var(--err); }
+
+    /* Borderless Wizard Tabs */
+    .wizard-tabs {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 32px;
+      padding-bottom: 0;
+    }
+    .wizard-tab {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      background: transparent;
+      border: none;
+      border-bottom: 3px solid transparent;
+      color: var(--muted);
+      padding: 12px 6px 14px;
+      font-size: 0.98rem;
+      font-weight: 600;
+      cursor: pointer;
+      min-height: 48px;
+      border-radius: 6px 6px 0 0;
+    }
+    .wizard-tab:hover:not(:disabled) { color: var(--text); }
+    .wizard-tab:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+    .wizard-tab.active {
+      color: var(--text);
+      border-bottom-color: var(--accent);
+    }
+    .tab-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      font-size: 0.85rem;
+      background: var(--surface-alt);
+      color: var(--text);
+      flex-shrink: 0;
+    }
+    .wizard-tab.active .tab-num {
+      background: var(--accent);
+      color: var(--accent-text);
+    }
+    .wizard-tab.done .tab-num {
+      background: var(--ok);
+      color: #ffffff;
+    }
+    @media (max-width: 560px) {
+      .wizard-tab { flex-direction: column; gap: 4px; font-size: 0.86rem; padding: 10px 4px; }
+    }
+
+    /* Borderless Wizard Content */
+    .wizard-panel { padding: 4px 0; }
+    .wizard-panel[hidden] { display: none; }
+    .wizard-panel h2 {
+      margin: 0 0 10px;
+      font-size: 1.35rem;
+      line-height: 1.3;
+    }
+    .lead {
+      margin: 0 0 22px;
+      color: var(--muted);
+      font-size: 1.02rem;
+    }
+    .step-list {
+      margin: 0 0 24px;
+      padding-left: 22px;
+    }
+    .step-list li { margin-bottom: 10px; }
+
+    /* Buttons & Interactive Controls */
+    .actions {
       display: flex;
       flex-wrap: wrap;
       gap: 12px;
       align-items: center;
-      margin-bottom: 10px;
+      margin: 18px 0;
     }
-    .field {
-      display: grid;
-      grid-template-columns: 240px 1fr;
-      gap: 8px 16px;
+    button.primary, label.file-btn {
+      display: inline-flex;
       align-items: center;
-      margin-bottom: 10px;
-    }
-    @media (max-width: 640px) {
-      .field { grid-template-columns: 1fr; }
-    }
-    label { font-weight: 600; font-size: 0.92rem; }
-    .hint { color: var(--muted); font-size: 0.85rem; }
-    input[type="file"] { color: var(--text); }
-    button {
+      justify-content: center;
       background: var(--accent);
-      color: #ffffff;
+      color: var(--accent-text);
       border: none;
-      border-radius: 6px;
-      padding: 9px 16px;
+      border-radius: 8px;
+      padding: 11px 22px;
+      min-height: 46px;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    button.primary:hover, label.file-btn:hover { background: var(--accent-hover); }
+    button.secondary {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 18px;
+      min-height: 46px;
+      font-size: 0.96rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.secondary:hover { background: var(--surface-alt); }
+    button.ghost {
+      background: transparent;
+      color: var(--muted);
+      border: none;
+      padding: 10px 8px;
+      min-height: 44px;
       font-size: 0.95rem;
       font-weight: 600;
       cursor: pointer;
     }
-    button:disabled { opacity: 0.5; cursor: not-allowed; }
-    button.secondary { background: #33333a; }
-    button.danger { background: var(--danger); }
+    button.ghost:hover { color: var(--text); text-decoration: underline; }
+    button.danger {
+      background: var(--err);
+      color: #ffffff;
+      border: none;
+      border-radius: 8px;
+      padding: 10px 18px;
+      min-height: 44px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.sim { background: #15803d; color: #ffffff; border: none; border-radius: 8px; padding: 9px 16px; min-height: 42px; font-weight: 600; cursor: pointer; }
+    button.unicorn { background: #6d28d9; color: #ffffff; border: none; border-radius: 8px; padding: 10px 18px; min-height: 46px; font-size: 0.96rem; font-weight: 600; cursor: pointer; }
+    button.unicorn:hover { background: #5b21b6; }
+    button.small { min-height: 32px; padding: 5px 10px; font-size: 0.82rem; }
+    button.preset-btn.active {
+      background: var(--accent);
+      color: var(--accent-text);
+      border-color: var(--accent);
+    }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .status-line {
+      min-height: 1.5em;
+      font-weight: 500;
+      margin: 12px 0;
+      padding: 10px 14px;
+      border-radius: 8px;
+      background: var(--surface);
+      overflow-wrap: anywhere;
+    }
+    .status-line.ok { background: var(--ok-bg); color: var(--ok); }
+    .status-line.err { background: var(--err-bg); color: var(--err); }
+    .status-line:empty { display: none; }
+
     .pill {
       display: inline-block;
       padding: 4px 10px;
       border-radius: 999px;
-      background: #26262b;
-      border: 1px solid var(--border);
-      font-size: 0.85rem;
+      background: var(--surface);
+      font-size: 0.82rem;
+      font-weight: 600;
     }
-    .inline-err {
-      color: #ff8080;
-      font-size: 0.9rem;
-      min-height: 1.2em;
-      margin-top: 8px;
+    .hint { color: var(--muted); font-size: 0.9rem; }
+    .inline-err { color: var(--err); font-size: 0.92rem; min-height: 1.2em; margin-top: 8px; font-weight: 500; overflow-wrap: anywhere; }
+
+    .wiz-nav {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 32px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
     }
+
+    /* Progress bar for Step 3 */
+    .progress-wrap {
+      margin: 20px 0 12px;
+    }
+    .progress-track {
+      height: 10px;
+      background: var(--surface-alt);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--accent);
+      transition: width 200ms ease;
+    }
+    .progress-text {
+      margin-top: 10px;
+      font-weight: 600;
+      min-height: 1.5em;
+    }
+
+    /* Quiet inline disclosures (no heavy borders) */
+    details.quiet {
+      margin: 16px 0;
+    }
+    details.quiet > summary {
+      cursor: pointer;
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 0.92rem;
+      padding: 4px 0;
+    }
+    details.quiet > summary:hover { color: var(--text); }
+    .quiet-body {
+      padding: 10px 0 4px 14px;
+      border-left: 2px solid var(--border);
+      margin-top: 6px;
+    }
+
     pre#log {
-      background: #0b0b0c;
+      background: var(--surface);
+      color: var(--text);
       border: 1px solid var(--border);
-      border-radius: 6px;
+      border-radius: 8px;
       padding: 12px;
-      height: 280px;
+      height: 240px;
       overflow: auto;
       font-size: 0.84rem;
-      margin: 0;
+      line-height: 1.45;
+      margin: 8px 0 0;
       white-space: pre-wrap;
       word-break: break-word;
     }
-    #confirm-modal {
-      position: fixed;
-      inset: 0;
-      background: rgba(0, 0, 0, 0.72);
-      display: none;
-      align-items: center;
-      justify-content: center;
+
+    /* Developer Panels */
+    .dev-section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
       padding: 16px;
-      z-index: 100;
+    }
+    .dev-section-hdr {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 12px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    .dev-section-hdr h3 {
+      margin: 0;
+      font-size: 0.98rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+    .dev-group-title {
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin: 14px 0 6px;
+    }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+    .slot-item {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 8px 10px;
+      margin-bottom: 8px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+    .slot-item label {
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+    .slot-item input[type="file"] {
+      width: 100%;
+      font-size: 0.82rem;
+    }
+    .slot-verify {
+      font-size: 0.76rem;
+      line-height: 1.35;
+      min-height: 1em;
+    }
+    select, .full-select {
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 10px;
+      font-size: 0.86rem;
+    }
+    .dev-group-hdr {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      padding: 4px 2px 0;
+    }
+    .dev-group-hdr h2 {
+      margin: 0;
+      font-size: 1.05rem;
+      letter-spacing: -0.005em;
+    }
+    fieldset.emu-group {
+      border: 0;
+      padding: 0;
+      margin: 0;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    fieldset.emu-group:disabled .dev-section { opacity: 0.5; }
+    .opt-warn {
+      display: none;
+      margin: 4px 0 8px;
+      padding: 8px 10px;
+      border-radius: 6px;
+      border-left: 3px solid var(--warn);
+      background: var(--warn-bg);
+      color: var(--text);
+      font-size: 0.8rem;
+      line-height: 1.4;
+    }
+    /* 2D Metrix Reader & Cartridge Slot Visual */
+    .reader-stage {
+      background: #14171d;
+      color: #e4e4e7;
+      border: 1px solid #2b2f3a;
+      border-radius: 12px;
+      padding: 12px;
+      margin-bottom: 10px;
+    }
+    .reader-visual-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding-top: 2px;
+    }
+    .cartridge-assy {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      position: relative;
+      z-index: 1;
+      opacity: 0.6;
+      transform: translateY(0px);
+      transition: transform 280ms ease, opacity 220ms ease;
+    }
+    .cartridge-assy.inserted {
+      opacity: 1;
+      transform: translateY(20px);
+    }
+    .cartridge-collector {
+      background: linear-gradient(180deg, #0ea5e9 0%, #0369a1 100%);
+      color: #ffffff;
+      font-size: 0.68rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      padding: 4px 12px;
+      border-radius: 8px 8px 3px 3px;
+      min-width: 108px;
+      text-align: center;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+    }
+    .cartridge-sensor {
+      width: 90px;
+      height: 22px;
+      background: linear-gradient(180deg, #f8fafc 0%, #cbd5e1 100%);
+      border: 1px solid #94a3b8;
+      border-top: none;
+      border-radius: 0 0 4px 4px;
+    }
+    .metrix-reader-housing {
+      width: 100%;
+      max-width: 310px;
+      background: linear-gradient(180deg, #fbfcfd 0%, #e5e8ef 100%);
+      color: #1f2430;
+      border-radius: 26px;
+      padding: 10px 16px 14px;
+      border: 1px solid #d4d8e1;
+      box-shadow: inset 0 1px 0 #ffffff, 0 8px 18px rgba(0, 0, 0, 0.38);
+      position: relative;
+      z-index: 2;
+    }
+    .reader-slot-bay {
+      width: 112px;
+      height: 8px;
+      background: #171a21;
+      border-radius: 4px;
+      margin: 0 auto 8px;
+      box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.85);
+    }
+    .reader-brand {
+      text-align: center;
+      font-size: 0.7rem;
+      font-weight: 800;
+      letter-spacing: 0.24em;
+      color: #6b7280;
+      margin-bottom: 8px;
+    }
+    .led-strip {
+      display: flex; justify-content: space-around; align-items: center; gap: 6px;
+      padding: 10px 8px; background: #101217; border-radius: 12px; border: 1px solid #262a34;
+    }
+    .led-unit { display: flex; flex-direction: column; align-items: center; gap: 3px; flex: 1; }
+    .led-orb {
+      width: 30px; height: 30px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 800; font-size: 1rem; color: rgba(255, 255, 255, 0.85);
+      background: #14161a; border: 2px solid #353945;
+      transition: background 80ms linear, box-shadow 80ms linear;
+      user-select: none;
+    }
+    .led-label { font-size: 0.7rem; color: #a1a1aa; font-weight: 600; text-align: center; }
+    .led-rgb { font-size: 0.66rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #a1a1aa; }
+    .subpanel { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+    .subpanel h4 { margin: 0 0 6px; font-size: 0.78rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .stat-row { display: flex; justify-content: space-between; gap: 8px; font-size: 0.8rem; padding: 3px 0; border-bottom: 1px dashed var(--border); }
+    .stat-row:last-child { border-bottom: none; }
+    .bar-track { height: 6px; background: var(--surface-alt); border-radius: 999px; overflow: hidden; margin: 3px 0 6px; }
+    .bar-fill { height: 100%; width: 25%; background: var(--accent); transition: width 120ms ease; }
+    .check-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px 10px;
+      font-size: 0.84rem;
+    }
+    canvas.plot { width: 100%; height: auto; background: #0b0b0e; border: 1px solid var(--border); border-radius: 8px; display: block; margin-bottom: 10px; }
+    table.chan-tbl { width: 100%; border-collapse: collapse; font-size: 0.78rem; margin-top: 6px; }
+    table.chan-tbl th, table.chan-tbl td { border-bottom: 1px solid var(--border); padding: 5px 4px; text-align: left; }
+    table.chan-tbl th { color: var(--muted); font-weight: 600; }
+    pre#sim-test-log {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
+      padding: 8px; max-height: 150px; overflow: auto; font-size: 0.76rem; margin: 6px 0 0; white-space: pre-wrap;
+    }
+
+    /* Confirm Modal (Developer Mode & Flash confirmations) */
+    #confirm-modal {
+      position: fixed; inset: 0; background: rgba(0, 0, 0, 0.65);
+      display: none; align-items: center; justify-content: center; padding: 16px; z-index: 100;
     }
     #confirm-box {
-      background: var(--card);
-      border: 1px solid var(--warn-border);
-      border-radius: 10px;
-      padding: 20px;
-      max-width: 460px;
-      width: 100%;
+      background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      border-radius: 12px; padding: 22px; max-width: 460px; width: 100%;
     }
   </style>
 </head>
 <body>
-  <main>
-    <h1>Metrix Reader Gen 2 Firmware Updater</h1>
-    <p class="sub">Static Web Bluetooth &amp; USB-C Web Serial flasher (Nim &rarr; JS). Firmware files stay local in your browser.</p>
+  <div class="app-shell">
+    <header class="topbar">
+      <h1>Metrix Reader Updater</h1>
+      <button id="btn-toggle-dev" type="button" class="dev-toggle" aria-pressed="false">Developer Mode: Off</button>
+    </header>
 
-    <div class="banner" id="platform-banner">
-      <strong>Platform Requirement (Chromium Only):</strong>
-      Web Bluetooth and Web Serial work only on <strong>Chrome or Edge</strong> over
-      <strong>HTTPS or localhost</strong> with a button click gesture.
-      <strong>Safari, all iOS/iPadOS browsers, and Firefox are NOT supported.</strong>
-    </div>
+    <nav id="mode-tabs" class="mode-tabs" role="tablist" aria-label="Developer Views" hidden>
+      <button id="mode-tab-firmware" type="button" class="mode-tab active" role="tab" aria-selected="true">Firmware</button>
+      <button id="mode-tab-emulator" type="button" class="mode-tab" role="tab" aria-selected="false">Emulator</button>
+    </nav>
 
-    <div class="banner danger">
-      <strong>Safety &amp; Verified Flash Constraints:</strong>
-      The STM32 bootloader sits protected at <code>0x08000000</code> and <code>CMD03</code> writes to the
-      <code>0x08040000</code> staging slot. Before any write, this tool verifies exact sizes, Cortex-M4F vectors,
-      the <code>0x2A000</code>/<code>0x2FFFC</code> SHA-256 trailer, and <code>CMD01</code> Chip vs
-      <code>CMD02</code> Assay config headers. Test on a spare unit first when possible.
-    </div>
+    <main>
+      <div id="view-firmware">
+      <div class="notice warn" id="platform-banner" style="display:none;" role="alert">
+        <strong>Use Chrome or Edge on a computer (or Chrome on Android):</strong>
+        Safari and iOS browsers cannot connect to USB-C or Bluetooth devices. Please open this page in Google Chrome or Microsoft Edge.
+      </div>
 
-    <section class="card">
-      <h2>1. Connect Reader</h2>
-      <div class="row">
-        <button id="btn-connect" type="button">Connect via Bluetooth (BLE)</button>
-        <button id="btn-connect-usb" type="button">Connect via USB-C (Web Serial)</button>
-        <button id="btn-probe" type="button" class="secondary">Read Device Info (Read-Only)</button>
-        <span id="conn-status" class="pill">Disconnected</span>
-      </div>
-      <div class="hint" id="write-mode-info">
-        BLE passkey = last 6 digits of Reader Serial Number (e.g. <code>R211123B001425</code> &rarr; passkey
-        <code>001425</code>; emulator <code>Metrix Reader 3456</code> &rarr; <code>123456</code>).
-        USB-C (WCH CH340, auto-detects <code>460800</code> / <code>115200</code> 8N1) connects directly to STM32
-        <code>USART2</code> with no passkey.
-      </div>
-      <div class="hint" id="device-info" style="margin-top:8px;"></div>
-    </section>
+      <nav class="wizard-tabs" aria-label="Update steps">
+        <button id="tab-step-1" type="button" class="wizard-tab active" aria-current="step">
+          <span class="tab-num">1</span>
+          <span>Get Firmware</span>
+        </button>
+        <button id="tab-step-2" type="button" class="wizard-tab">
+          <span class="tab-num">2</span>
+          <span>Connect Reader</span>
+        </button>
+        <button id="tab-step-3" type="button" class="wizard-tab">
+          <span class="tab-num">3</span>
+          <span>Update Reader</span>
+        </button>
+      </nav>
 
-    <section class="card">
-      <h2>2. Select Local Firmware Payloads</h2>
-      <div class="field">
-        <label for="file-app">STM32 Application (<code>CMD03</code>, exact 196608 B)</label>
-        <input id="file-app" type="file" accept=".bin">
-      </div>
-      <div class="field">
-        <label for="file-assay">STM32 Assay Config (<code>CMD02</code>, exact 32768 B)</label>
-        <input id="file-assay" type="file" accept=".bin">
-      </div>
-      <div class="field">
-        <label for="file-chip">STM32 Chip Config (<code>CMD01</code>, exact 32768 B)</label>
-        <input id="file-chip" type="file" accept=".bin">
-      </div>
-      <div class="row">
-        <input id="chk-esp32" type="checkbox">
-        <label for="chk-esp32">Include optional ESP32-S3 BLE OTA (<code>ABF5/ABF6</code>, flashed LAST, triggers reboot)</label>
-      </div>
-      <div class="field">
-        <label for="file-esp32">ESP32-S3 OTA Image (first byte <code>0xE9</code>)</label>
-        <input id="file-esp32" type="file" accept=".bin" disabled>
-      </div>
-      <div class="row">
-        <input id="chk-relock" type="checkbox">
-        <label for="chk-relock">Station-lock reader (<code>CMD97</code>) after STM32 update (leaves status=11; requires <code>CMD98</code> or power-cycle before running a cartridge test)</label>
-      </div>
-      <div class="inline-err" id="file-error" role="alert"></div>
-    </section>
+      <!-- STEP 1: GET & LOAD FIRMWARE -->
+      <section id="wiz-step-1" class="wizard-panel" aria-labelledby="tab-step-1">
+        <h2>Get the official firmware file</h2>
+        <p class="lead">
+          Select the official <code>.ipa</code> file &mdash; or select the <code>.bin</code> files.
+          Everything runs privately in your browser and is verified before touching your reader.
+        </p>
 
-    <section class="card">
-      <h2>3. Flash &amp; Log</h2>
-      <div class="row">
-        <button id="btn-flash" type="button">Flash Selected Payloads</button>
-        <button id="btn-clear-log" type="button" class="secondary">Clear Log</button>
-        <a href="./emulator/" class="hint">Need the ESP32-S3 emulator flasher?</a>
-      </div>
-      <div class="inline-err" id="run-error" role="alert"></div>
-      <pre id="log"></pre>
-    </section>
-  </main>
+        <div class="actions">
+          <label for="file-bundle" class="file-btn">Choose Firmware File (.ipa or .bin)</label>
+          <input id="file-bundle" class="sr-only" type="file" accept=".ipa,.zip,.bin" multiple>
+        </div>
+        <div id="bundle-status" class="status-line" aria-live="polite"></div>
+
+        <h3 style="font-size:1.05rem; margin:24px 0 8px;">Don't have the firmware file yet?</h3>
+        <ol class="step-list">
+          <li>Use an Apple ID that has accepted Apple's store terms. If you just created a new Apple ID, sign in with it once in <strong>iTunes</strong>, <strong>Apple Music</strong>, or <strong>Apple TV</strong> on Windows or Mac.</li>
+          <li>Install <a href="https://github.com/majd/ipatool/releases" target="_blank" rel="noopener">ipatool</a> for Windows, Mac, or Linux (on Mac with Homebrew: <code>brew install ipatool</code>).</li>
+          <li>
+            Open Terminal (Mac/Linux) or PowerShell (Windows) and run:
+            <pre class="mono" style="background:var(--surface); border:1px solid var(--border); padding:12px; border-radius:8px; overflow:auto; margin:8px 0 4px;">ipatool auth login
+ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-reader-firmware-updater -o metrix.ipa</pre>
+            <span class="hint">If you run into trouble authenticating with <code>ipatool</code>, search the <a href="https://github.com/majd/ipatool/issues" target="_blank" rel="noopener">ipatool GitHub issues</a> for users facing similar sign-in errors and suggested solutions.</span>
+          </li>
+          <li>Click <strong>Choose Firmware File (.ipa or .bin)</strong> above and select <code>metrix.ipa</code>.</li>
+        </ol>
+
+        <div class="wiz-nav">
+          <span></span>
+          <button id="btn-step1-next" type="button" class="primary">Continue to Connect &rarr;</button>
+        </div>
+      </section>
+
+      <!-- STEP 2: CONNECT READER -->
+      <section id="wiz-step-2" class="wizard-panel" aria-labelledby="tab-step-2" hidden>
+        <h2>Connect your Metrix Reader</h2>
+        <p class="lead">Remove any test cartridge from the reader first, then choose how to connect.</p>
+
+        <div class="actions">
+          <button id="btn-connect-usb" type="button" class="primary">Connect with USB-C Cable (Recommended)</button>
+          <button id="btn-connect" type="button" class="secondary">Connect with Bluetooth</button>
+          <button id="btn-connect-unicorn" type="button" class="unicorn dev-only">Connect Emulator</button>
+        </div>
+
+        <p class="hint">
+          <strong>USB-C (Windows/Mac/Linux/Chromebook):</strong> Plug in your reader with a data USB-C cable and choose <em>USB Serial / CH340</em>.<br>
+          <strong>Bluetooth:</strong> If asked for a pairing PIN, enter the <strong>last 6 digits</strong> of the serial number printed on the bottom of your reader.
+        </p>
+
+        <div class="row" style="margin-top:16px;">
+          <span id="conn-status" class="pill" aria-live="polite">Disconnected</span>
+        </div>
+        <div id="device-info" class="status-line" aria-live="polite"></div>
+
+        <div class="wiz-nav">
+          <button id="btn-step2-back" type="button" class="ghost">&larr; Back</button>
+          <button id="btn-step2-next" type="button" class="primary">Continue to Update &rarr;</button>
+        </div>
+      </section>
+
+      <!-- STEP 3: UPDATE READER -->
+      <section id="wiz-step-3" class="wizard-panel" aria-labelledby="tab-step-3" hidden>
+        <h2>Update your reader</h2>
+        <p class="lead" id="wiz-ready-summary">
+          Load your firmware file in Step 1 and connect your reader in Step 2, then click Start Update.
+        </p>
+
+        <div class="actions">
+          <button id="btn-flash" type="button" class="primary">Start Update</button>
+          <button id="btn-probe" type="button" class="secondary">Check Current Version</button>
+        </div>
+
+        <div class="progress-wrap">
+          <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <div id="wiz-progress-bar" class="progress-fill"></div>
+          </div>
+          <div id="wiz-progress-text" class="progress-text" aria-live="polite"></div>
+        </div>
+        <div id="post-update-version" class="status-line" aria-live="polite"></div>
+
+        <div id="wiz-powercycle-tip" class="notice warn" style="display:none;" role="status">
+          <strong>One quick step if your reader didn't restart on its own:</strong>
+          Unplug the USB-C power cable for 2 seconds, plug it back in, wait 3 seconds, and click <strong>Check Current Version</strong> above.
+        </div>
+
+        <div class="inline-err" id="run-error" role="alert"></div>
+
+        <div class="wiz-nav">
+          <button id="btn-step3-back" type="button" class="ghost">&larr; Back</button>
+          <span></span>
+        </div>
+      </section>
+
+      <!-- SERIAL & PROTOCOL TERMINAL OUTPUT -->
+      <details id="log-disclosure" class="quiet">
+        <summary>Serial &amp; Protocol Terminal Output (TX / RX)</summary>
+        <div class="quiet-body">
+          <div class="actions" style="margin:0 0 8px;">
+            <button id="btn-clear-log" type="button" class="secondary small">Clear Log</button>
+          </div>
+          <pre id="log"></pre>
+        </div>
+      </details>
+
+      <!-- TROUBLESHOOTING & RECOVERY -->
+      <details id="troubleshooting-disclosure" class="quiet">
+        <summary>Troubleshooting &amp; Recovery</summary>
+        <div class="quiet-body hint">
+          <p style="margin-top:0;">
+            <strong>Bluetooth (OTA) update failed or disconnected?</strong>
+            Your reader downloads main firmware into an isolated staging bank first &mdash; an interrupted transfer will <strong>not</strong> overwrite your working reader firmware. Unplug the power cable for 5 seconds, plug back in, and retry using a <strong>USB-C data cable</strong> instead (Step 2 &rarr; <em>Connect with USB-C Cable</em>). USB-C bypasses Bluetooth completely and talks directly to the main processor.
+          </p>
+          <p>
+            <strong>Bluetooth pairing asks for a PIN:</strong>
+            Enter the <strong>last 6 digits</strong> of the serial number printed on the bottom label of your reader (for example, <code>R000000B001234</code> uses <code>001234</code>). If Windows/Mac cached an old failed pairing, remove/forget <code>Metrix Reader</code> in OS Bluetooth settings and reconnect.
+          </p>
+          <p>
+            <strong>Reader light stays dark after finishing?</strong>
+            Unplug power for 2&ndash;5 seconds and reconnect so older <code>v1.0.1</code> bootloaders finish switching to the new bank, then wait for the center light to turn solid white. If a reader fails to respond to cartridges because station lock (<code>CMD97*</code>) was toggled on manually in Developer Mode, power-cycling clears it back to standby.
+          </p>
+          <p style="margin-bottom:0;">
+            <strong>Hardware recovery mode:</strong>
+            The Metrix reader has no external button-press recovery mode; standard recovery is always power-cycling and reconnecting with a USB-C data cable (or letting the immutable bootloader keep the active firmware bank intact).
+          </p>
+        </div>
+      </details>
+      <!-- CONNECTED READER & FIRMWARE SLOTS (DEVELOPER MODE) -->
+      <section id="dev-firmware-tools" class="dev-two-col" aria-label="Developer Reader and Firmware Tools">
+        <div class="dev-section" aria-label="Connected Reader">
+          <div class="dev-section-hdr">
+            <h3>Connected Reader</h3>
+            <button id="btn-dev-probe" type="button" class="secondary small"
+                    title="Read-only query (CMD17* / CMD10* version report, BLE01* over Bluetooth). Never writes flash or changes reader state.">Re-read Info</button>
+          </div>
+          <div class="stat-row"><span>Connection</span><span class="mono" id="dev-info-conn">&mdash;</span></div>
+          <div class="stat-row"><span>Serial Number</span><span class="mono" id="dev-info-sn">&mdash;</span></div>
+          <div class="stat-row"><span>MCU Firmware</span><span class="mono" id="dev-info-mcu">&mdash;</span></div>
+          <div class="stat-row"><span>ADuCM355 Firmware</span><span class="mono" id="dev-info-355">&mdash;</span></div>
+          <div class="stat-row"><span>Chip Config</span><span class="mono" id="dev-info-chip">&mdash;</span></div>
+          <div class="stat-row"><span>Assay Config</span><span class="mono" id="dev-info-assay">&mdash;</span></div>
+          <div class="stat-row"><span>ESP32 Bluetooth</span><span class="mono" id="dev-info-esp">&mdash;</span></div>
+        </div>
+
+        <div class="dev-section" aria-label="Firmware">
+          <div class="dev-section-hdr">
+            <h3>Firmware Slots</h3>
+            <button id="btn-verify-files" type="button" class="secondary small"
+                    title="Re-run size, ARM vector table, SHA-256 trailer, and ESP32 header verification across all loaded slots">Verify</button>
+          </div>
+
+          <div id="synth-status" class="hint" style="margin-bottom:8px;"></div>
+
+          <div class="slot-item" title="Main STM32L4 application binary flashed via CMD03* to staging 0x08040000 (must be 196,608 B with valid Cortex-M4F vector table and 0x2A000 SHA-256 trailer)">
+            <label for="file-app">STM32 Application (<code>CMD03</code> &middot; 196,608 B)</label>
+            <input id="file-app" type="file" accept=".bin" title="Select STM32_Application-*.bin (exact 196,608 bytes)">
+            <div class="hint mono slot-verify" id="verify-file-app"></div>
+          </div>
+
+          <div class="slot-item" title="Assay procedure stages and thermal targets flashed via CMD02* to 0x08070000 (exact 32,768 B)">
+            <label for="file-assay">Assay Config (<code>CMD02</code> &middot; 32,768 B)</label>
+            <input id="file-assay" type="file" accept=".bin" title="Select STM32_Config_Assay-*.bin (exact 32,768 bytes)">
+            <div class="hint mono slot-verify" id="verify-file-assay"></div>
+          </div>
+
+          <div class="slot-item" title="Cartridge / chip profile lookup table flashed via CMD01* to 0x08078000 (exact 32,768 B)">
+            <label for="file-chip">Chip Config (<code>CMD01</code> &middot; 32,768 B)</label>
+            <input id="file-chip" type="file" accept=".bin" title="Select STM32_Config_Chip-*.bin (exact 32,768 bytes)">
+            <div class="hint mono slot-verify" id="verify-file-chip"></div>
+          </div>
+
+          <div class="slot-item" title="ESP32-S3 Bluetooth co-processor OTA binary streamed over GATT ABF5/ABF6 when connected over Bluetooth (header 0xE9)">
+            <label for="file-esp32">ESP32-S3 BLE OTA (<code>0xE9</code> &middot; <code>ABF5/ABF6</code>)</label>
+            <input id="file-esp32" type="file" accept=".bin" title="Select esp32_ble_ota-*.bin (0xE9 ESP-IDF image)">
+            <div class="hint mono slot-verify" id="verify-file-esp32"></div>
+          </div>
+
+          <div class="row" style="margin-top:8px;">
+            <label title="Matches official iOS app behavior (enabled by default): flashes esp32_ble_ota after STM32 update when connected over Bluetooth. Automatically skipped when flashing via USB-C.">
+              <input id="chk-esp32" type="checkbox" checked> Include ESP32 BLE OTA (default, Bluetooth only)
+            </label>
+          </div>
+          <div id="warn-esp32" class="opt-warn" role="status">
+            <strong>Heads up:</strong> The official iOS app flashes ESP32 BLE OTA (<code>v1.0.6</code>) after the STM32 update by default. Keep this checked unless you intentionally want to keep older Bluetooth bridge firmware.
+          </div>
+
+          <div class="row">
+            <label title="Matches official iOS app default (unchecked): leaves reader in standby (status 4) after updating. Enabling sends CMD97* which locks out test cartridges until CMD98* or power-cycle.">
+              <input id="chk-relock" type="checkbox"> Station-lock (<code>CMD97*</code>) after update
+            </label>
+          </div>
+          <div id="warn-relock" class="opt-warn" role="status">
+            <strong>Warning:</strong> The official iOS app does <strong>not</strong> lock the reader after updating. Enabling <code>CMD97*</code> puts the reader into Station Locked state (<code>status 11</code>), which blocks test cartridges until unlocked with <code>CMD98*</code> or power-cycled.
+          </div>
+
+          <div class="row" style="margin-bottom:0;">
+            <button id="btn-flash-dev" type="button" class="primary small"
+                    title="Flashes all 3 STM32 slots together (CMD01 -> CMD02 -> CMD03 -> CMD04), plus ESP32 BLE OTA if connected via Bluetooth">Flash Selected Slots</button>
+          </div>
+          <div class="inline-err" id="file-error" role="alert"></div>
+        </div>
+      </section>
+      </div><!-- /#view-firmware -->
+
+      <!-- EMULATOR VIEW (DEVELOPER MODE) -->
+      <div id="view-emulator" hidden>
+      <section class="dev-section" aria-label="Emulator Connection" style="margin-bottom:16px;">
+        <div class="row" style="justify-content:space-between; margin-bottom:6px;">
+          <div>
+            <strong>Connect to ARM Cortex-M4F Emulator</strong>
+            <div class="hint" style="margin-top:2px;">Start the emulator from your terminal, then connect:</div>
+          </div>
+          <button id="btn-connect-unicorn-emu" type="button" class="unicorn small"
+                  title="Connect to the live Unicorn ARM Cortex-M4F STM32 emulator bridge at http://127.0.0.1:8676">Connect Emulator</button>
+        </div>
+        <pre class="mono" style="background:var(--bg); border:1px solid var(--border); padding:8px 10px; border-radius:6px; overflow:auto; font-size:0.82rem; margin:0 0 8px;">uv run --with unicorn python3 scripts/e2e_unicorn_harness.py --serve --port 8676</pre>
+        <div id="emu-connect-status" class="status-line" style="margin:0;" aria-live="polite"></div>
+      </section>
+
+      <fieldset id="emu-group" class="emu-group" disabled>
+
+      <div class="emu-grid">
+      <div class="emu-col">
+      <section class="dev-section" aria-label="Reader Simulation">
+        <div class="dev-section-hdr">
+          <h3>Reader Simulation</h3>
+        </div>
+        <div class="reader-stage" style="margin-bottom:0;">
+          <div class="reader-visual-wrap">
+            <div class="cartridge-assy" id="visual-cartridge" title="Simulated single-use Sensor + Collector test cartridge">
+              <div class="cartridge-collector" id="visual-cartridge-label">COVID / FLU</div>
+              <div class="cartridge-sensor"></div>
+            </div>
+            <div class="metrix-reader-housing" title="Metrix Reader faceplate driven directly by STM32 hardware PWM timer CCR registers">
+              <div class="reader-slot-bay" title="Top cartridge insertion port"></div>
+              <div class="reader-brand">METRIX</div>
+              <div class="led-strip">
+                <div class="led-unit">
+                  <div class="led-orb" id="led-0" title="Left LED (PWM CCR) — Negative / IC indicator">&minus;</div>
+                  <div class="led-label">IC / Neg</div>
+                  <div class="led-rgb" id="led-rgb-0">R:0 G:0 B:0</div>
+                </div>
+                <div class="led-unit">
+                  <div class="led-orb" id="led-1" title="Center LED (PWM CCR) — Standby / Running / OTA indicator">&bull;</div>
+                  <div class="led-label">Status</div>
+                  <div class="led-rgb" id="led-rgb-1">R:200 G:200 B:150</div>
+                </div>
+                <div class="led-unit">
+                  <div class="led-orb" id="led-2" title="Right LED (PWM CCR) — Positive target result indicator">+</div>
+                  <div class="led-label">Positive</div>
+                  <div class="led-rgb" id="led-rgb-2">R:0 G:0 B:0</div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="row" style="margin:10px 0 0; gap:6px; justify-content:center;">
+            <span class="pill mono" style="background:#23262f; color:#e4e4e7;" id="visual-slot-status">Slot empty</span>
+            <span class="pill mono" style="background:#23262f; color:#e4e4e7;" id="sim-status-pill">status: 4 STANDBY</span>
+            <span class="pill mono" style="background:#23262f; color:#e4e4e7;" id="sim-mask-pill">mask: 0x00</span>
+            <span class="pill" style="background:#23262f; color:#e4e4e7;" id="sim-lock-pill">Unlocked</span>
+            <span class="pill" style="background:#23262f; color:#e4e4e7;" id="sim-stage-pill">stage: idle</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="dev-section" aria-label="Emulator Controls">
+        <div class="dev-section-hdr">
+          <h3>Emulator Controls</h3>
+        </div>
+        <div class="row">
+          <label title="Checked = route emulator commands over STM32 USART1/huart6 (BLE framing with ACK01/ACK05). Unchecked = route over STM32 USART2/huart2 (USB-C verbose serial framing, gated by MOD03* in v2.0.0). Resets emulator when changed.">
+            <input type="checkbox" id="sim-ble-mode"> BLE Wire Mode (<code>huart6</code>)
+          </label>
+        </div>
+
+        <div class="row" style="margin-bottom:0;">
+          <button id="btn-sim-unlock" type="button" class="secondary small"
+                  title="Send CMD98* to exit Station Locked state (status 11 -> 4 standby)">Unlock (CMD98*)</button>
+          <button id="btn-sim-lock" type="button" class="secondary small"
+                  title="Send CMD97* to enter Station Locked factory state (status 11; blocks cartridge tests)">Lock (CMD97*)</button>
+          <button id="btn-sim-reset" type="button" class="danger small"
+                  title="Cold-reset the Unicorn ARM Cortex-M4F emulator and reload boot state">Cold Reset</button>
+        </div>
+      </section>
+
+      <section class="dev-section" aria-label="Live Telemetry">
+        <div class="dev-section-hdr">
+          <h3>Live Telemetry</h3>
+        </div>
+        <div class="subpanel">
+          <h4>Heaters</h4>
+          <div class="stat-row">
+            <span>Left (<span class="mono">0x20005B88</span>)</span>
+            <span class="mono" id="htr-left">25.0 / 25.0 &deg;C</span>
+          </div>
+          <div class="bar-track"><div class="bar-fill" id="htr-bar-left"></div></div>
+          <div class="stat-row">
+            <span>Right (<span class="mono">0x20005B8C</span>)</span>
+            <span class="mono" id="htr-right">25.0 / 25.0 &deg;C</span>
+          </div>
+          <div class="bar-track"><div class="bar-fill" id="htr-bar-right"></div></div>
+          <div class="stat-row">
+            <span>Top Lid (<span class="mono">0x20005B90</span>)</span>
+            <span class="mono" id="htr-top">25.0 / 25.0 &deg;C</span>
+          </div>
+          <div class="bar-track"><div class="bar-fill" id="htr-bar-top"></div></div>
+          <div class="stat-row"><span>Thermal Lock</span><span class="mono" id="htr-target">false</span></div>
+        </div>
+
+        <div class="subpanel" style="margin-bottom:0;">
+          <h4>Flash &amp; Versions</h4>
+          <div class="stat-row"><span>Active (<span class="mono">0x08010000</span>)</span><span class="mono" id="mem-active">0 B (v2.1.0)</span></div>
+          <div class="stat-row"><span>Staging (<span class="mono">0x08040000</span>)</span><span class="mono" id="mem-staging">0 B | flag=0</span></div>
+          <div class="stat-row"><span>Assay / Chip</span><span class="mono" id="mem-configs">0 B / 0 B</span></div>
+          <div class="stat-row"><span>ESP32 / Transfer</span><span class="mono" id="mem-esp">v1.0.6 | idle</span></div>
+        </div>
+      </section>
+      </div><!-- /.emu-col left -->
+
+      <div class="emu-col">
+      <!-- RUN TESTS -->
+      <section class="dev-section" id="sim-panel" aria-label="Run Tests">
+        <div class="dev-section-hdr">
+          <h3>Run Tests</h3>
+        </div>
+
+        <div style="margin-bottom:10px;">
+          <label for="sim-cartridge" class="hint" style="display:block; margin-bottom:4px;">Cartridge Profile</label>
+          <select id="sim-cartridge" class="full-select"
+                  title="Choose which cartridge sensor ID GPIO pattern to insert into the emulated reader">
+            <option value="1">ID 1: COVID FLU (bs1-2heater_4stage, 4 stages)</option>
+            <option value="6">ID 6: COVID 510K (bs6-2heater_4stage, 4 stages)</option>
+            <option value="7">ID 7: COVID (bs7-2heater_4stage, 4 stages)</option>
+            <option value="3">ID 3: DEMO (bs3-2heater_1stage, 1 stage -> 0 scans)</option>
+          </select>
+        </div>
+
+        <div class="dev-group-title" style="margin-top:8px;">Result Presets</div>
+        <div class="row">
+          <button id="preset-neg" type="button" class="secondary small preset-btn" aria-pressed="false" title="Only Internal Control (CH3) amplifies (mask 0x08)">Negative (0x08)</button>
+          <button id="preset-covid" type="button" class="secondary small preset-btn" aria-pressed="false" title="COVID-19 (CH0) + IC (CH3) amplify (mask 0x09)">COVID+ (0x09)</button>
+          <button id="preset-flua" type="button" class="secondary small preset-btn" aria-pressed="false" title="Flu A (CH1) + IC (CH3) amplify (mask 0x0A)">Flu A+ (0x0A)</button>
+          <button id="preset-flub" type="button" class="secondary small preset-btn" aria-pressed="false" title="Flu B (CH2) + IC (CH3) amplify (mask 0x0C)">Flu B+ (0x0C)</button>
+          <button id="preset-co" type="button" class="secondary small preset-btn" aria-pressed="false" title="COVID-19 (CH0) + Flu A (CH1) + IC (CH3) co-infection (mask 0x0B)">COVID+FluA (0x0B)</button>
+          <button id="preset-invalid" type="button" class="secondary small preset-btn" aria-pressed="false" title="No Internal Control amplification — forces Invalid (mask 0x00)">Invalid (0x00)</button>
+        </div>
+        <div id="preset-status" class="hint" style="margin:-4px 0 10px;" aria-live="polite"></div>
+
+        <div class="row">
+          <button id="btn-sim-run-test" type="button" class="sim small"
+                  title="Physically insert the selected cartridge into the Unicorn STM32 emulator and execute real assay firmware">Insert Cartridge &amp; Run Test</button>
+          <button id="btn-sim-remove-cart" type="button" class="secondary small"
+                  title="Eject the cartridge (sets GPIO sensor pins to 0 -> returns reader to status 4 standby)">Remove Cartridge (&rarr; 4)</button>
+        </div>
+
+        <details class="quiet" style="margin:10px 0;">
+          <summary>Channels &amp; Sensor Faults</summary>
+          <div class="quiet-body">
+            <div class="check-grid" style="margin-bottom:8px;">
+              <label title="Inject LAMP amplification signal on electrochemical channel 0 (COVID-19 tc2)"><input type="checkbox" id="sim-ch0" checked> CH0 tc2 (COVID)</label>
+              <label title="Inject LAMP amplification signal on electrochemical channel 1 (Flu A)"><input type="checkbox" id="sim-ch1"> CH1 flua (Flu A)</label>
+              <label title="Inject LAMP amplification signal on electrochemical channel 2 (Flu B)"><input type="checkbox" id="sim-ch2"> CH2 flub (Flu B)</label>
+              <label title="Inject LAMP amplification signal on electrochemical channel 3 (MS2 Internal Control)"><input type="checkbox" id="sim-ch3" checked> CH3 ms2 (IC)</label>
+              <label title="Simulate normal capillary fluidic fill current (>= 0.05 uA in stage1-FF)"><input type="checkbox" id="sim-ffd-ok" checked> Fluidic Fill OK</label>
+              <label title="Simulate heaters reaching thermal lock targets cleanly"><input type="checkbox" id="sim-heater-ok" checked> Heaters OK</label>
+              <label title="Keep SWV peak current <= 140 uA (uncheck to inject over-range hardware fault)"><input type="checkbox" id="sim-peak-ok" checked> SWV Peak &le; 140 &mu;A</label>
+              <label title="Simulate responsive ADuCM355 potentiostat on USART3 (uncheck for comms fault)"><input type="checkbox" id="sim-adu-ok" checked> ADuCM355 OK</label>
+            </div>
+            <label style="font-size:0.84rem;" title="Automatically pull cartridge out after assay completes (transitions status 8 -> 4)"><input type="checkbox" id="sim-remove-after"> Auto-remove cartridge</label>
+          </div>
+        </details>
+
+        <div class="subpanel" style="margin-bottom:8px;">
+          <h4>Channel Calling (hyperCT4)</h4>
+          <table class="chan-tbl">
+            <thead>
+              <tr><th>Ch</th><th>En</th><th>PR</th><th>CT(s)</th><th>SD</th><th>Call</th></tr>
+            </thead>
+            <tbody id="chan-table-body">
+              <tr><td colspan="6" class="hint">No cartridge test run yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <details class="quiet" style="margin:8px 0 0;" open>
+          <summary>Waveforms &amp; Test Log</summary>
+          <div class="quiet-body">
+            <div class="dev-group-title" style="margin-top:0;">ADuCM355 SWV (&minus;500 to +100 mV)</div>
+            <canvas id="canvas-swv" class="plot" width="460" height="210"></canvas>
+            <div class="dev-group-title">LAMP Amplification Kinetics Pc(t)</div>
+            <canvas id="canvas-kinetics" class="plot" width="460" height="210"></canvas>
+            <pre id="sim-test-log">Cartridge test log will appear here.</pre>
+          </div>
+        </details>
+      </section>
+      </div><!-- /.emu-col right -->
+      </div><!-- /.emu-grid -->
+      </fieldset>
+      </div><!-- /#view-emulator -->
+    </main>
+    <footer class="hint" style="margin-top:28px; padding-top:14px; border-top:1px solid var(--border); font-size:0.8rem; line-height:1.5;">
+      <strong>Disclaimer:</strong> Unofficial open-source tool, not affiliated with or endorsed by Aptitude Medical Systems, Inc.
+      No proprietary firmware is hosted or distributed by this site; you must supply official firmware from the vendor.
+      Provided &ldquo;AS IS&rdquo; under the <a href="https://github.com/elijahr/metrix-firmware-updater/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a> without warranty&mdash;use at your own risk. Not a medical device.
+      &middot; <a href="https://github.com/elijahr/metrix-firmware-updater" target="_blank" rel="noopener">Source on GitHub</a>
+    </footer>
+  </div>
 
   <div id="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
     <div id="confirm-box">
       <h2 id="confirm-title">Confirm Firmware Apply</h2>
       <p id="confirm-msg"></p>
-      <div class="row">
+      <div class="actions" style="margin-bottom:0;">
         <button id="confirm-yes" type="button" class="danger">Proceed</button>
         <button id="confirm-no" type="button" class="secondary">Abort</button>
       </div>

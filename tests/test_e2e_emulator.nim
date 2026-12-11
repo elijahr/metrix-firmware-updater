@@ -10,65 +10,6 @@ import "../src/metrix/constants"
 proc okConfirm(msg: string): Future[bool] =
   result = newFuture[bool]("e2e.confirm"); result.complete(true)
 
-proc putU32LE(buf: var seq[byte]; off: int; v: uint32) =
-  buf[off] = byte(v and 0xFF'u32)
-  buf[off + 1] = byte((v shr 8) and 0xFF'u32)
-  buf[off + 2] = byte((v shr 16) and 0xFF'u32)
-  buf[off + 3] = byte((v shr 24) and 0xFF'u32)
-
-proc putAscii(buf: var seq[byte]; off: int; s: string) =
-  for i, ch in s:
-    if off + i < buf.len:
-      buf[off + i] = byte(ch)
-  if off + s.len < buf.len:
-    buf[off + s.len] = 0'u8
-
-proc buildValidAppImage(): seq[byte] =
-  result = newSeq[byte](Stm32AppSize)
-  result.putU32LE(0, 0x2001_C000'u32)  # Initial MSP
-  result.putU32LE(4, 0x0802_1D51'u32)  # Thumb Reset_Handler inside 0x08010000..0x0803FFFF
-  let codeLen = 0x0002_A000'u32
-  result.putU32LE(0x2FFFC, codeLen)
-  let digest = sha256(result.toOpenArray(0, int(codeLen) - 1))
-  for i in 0 ..< 32:
-    result[int(codeLen) + i] = digest[i]
-
-proc buildValidAssayConfig(ver = "v2.0.0-gen2.2"): seq[byte] =
-  result = newSeq[byte](Stm32ConfigSize)
-  let specs = [
-    ("bs1-2heater_4stage", 4'u8),
-    ("bs3-2heater_1stage", 1'u8),
-    ("bs6-2heater_4stage", 4'u8),
-    ("bs7-2heater_4stage", 4'u8)
-  ]
-  for i, item in specs:
-    let off = i * 0x800
-    result.putAscii(off, item[0])
-    result[off + 0x40] = item[1]
-    result.putAscii(off + 0x41, ver)
-
-proc buildValidChipConfig(ver = "v2.0.0-gen2.2"): seq[byte] =
-  result = newSeq[byte](Stm32ConfigSize)
-  let slots = [
-    (1, "COVID FLU",  "bs1-2heater_4stage"),
-    (3, "DEMO",       "bs3-2heater_1stage"),
-    (6, "COVID 510K", "bs6-2heater_4stage"),
-    (7, "COVID",      "bs7-2heater_4stage")
-  ]
-  for item in slots:
-    let base = item[0] * 0x400
-    result[base] = 1'u8
-    result.putAscii(base + 1, item[1])
-    result.putAscii(base + 0x240, "hyperCT4")
-    result.putAscii(base + 0x280, item[2])
-    result[base + 0x2C0] = 3'u8
-    result.putAscii(base + 0x300, ver)
-
-proc buildValidEspImage(): seq[byte] =
-  result = newSeq[byte](1024)
-  result[0] = EspMagic
-  result[1] = 5'u8
-
 type RecordingTransport = ref object of Transport
   inner*: FakeDevice
   commands*: seq[string]
@@ -139,30 +80,31 @@ proc runFullUpdateSequence(dev: FakeDevice; rec: RecordingTransport;
     check (waitFor proto.espVersion(500)) == "v1.0.6"
 
 proc assertAllCartridgeProfilesWork(dev: FakeDevice) =
+  # Matches real STM32 firmware verified in Unicorn: DEMO (sid=3, 1 stage) takes 0 SWV scans -> status 6.
   let expected = [
-    (1, "COVID FLU",  "bs1-2heater_4stage", 4),
-    (3, "DEMO",       "bs3-2heater_1stage", 1),
-    (6, "COVID 510K", "bs6-2heater_4stage", 4),
-    (7, "COVID",      "bs7-2heater_4stage", 4)
+    (1, "COVID FLU",  "bs1-2heater_4stage", 4, 8, true),
+    (3, "DEMO",       "bs3-2heater_1stage", 1, 6, false),
+    (6, "COVID 510K", "bs6-2heater_4stage", 4, 8, true),
+    (7, "COVID",      "bs7-2heater_4stage", 4, 8, true)
   ]
   for item in expected:
     let tr = dev.runCartridgeTest(item[0])
-    check tr.ok
+    check tr.ok == item[5]
     check tr.chipName == item[1]
     check tr.assayName == item[2]
     check tr.stageCount == item[3]
     check tr.statusAfterInsert == 3
-    check tr.statusAfterTest == 8
+    check tr.statusAfterTest == item[4]
     check tr.statusAfterRemove == 4
     check dev.readerStatus == 4
     check dev.sensorId == 0
 
 suite "E2E emulator flash, version verify, and post-update clinical tests":
   test "BLE full 4-target flash (CMD01->CMD02->CMD03/04->ESP32) verifies slots and runs all 4 clinical tests cleanly without MOD03*":
-    let chipBin = buildValidChipConfig()
-    let assayBin = buildValidAssayConfig()
-    let appBin = buildValidAppImage()
-    let espBin = buildValidEspImage()
+    let chipBin = buildSyntheticChipConfig()
+    let assayBin = buildSyntheticAssayConfig()
+    let appBin = buildSyntheticAppImage()
+    let espBin = buildSyntheticEspImage()
 
     let dev = newFakeDevice(oldVersion = "v1.0.1", newVersion = "v2.0.0", bleMode = true)
     let rec = RecordingTransport(inner: dev, commands: @[])
@@ -201,9 +143,9 @@ suite "E2E emulator flash, version verify, and post-update clinical tests":
     assertAllCartridgeProfilesWork(dev)
 
   test "USB-C serial upgrade from v1.0.1 sends MOD03*, verifies v2.0.0 slots, and runs all 4 clinical tests":
-    let chipBin = buildValidChipConfig()
-    let assayBin = buildValidAssayConfig()
-    let appBin = buildValidAppImage()
+    let chipBin = buildSyntheticChipConfig()
+    let assayBin = buildSyntheticAssayConfig()
+    let appBin = buildSyntheticAppImage()
 
     let dev = newFakeDevice(oldVersion = "v1.0.1", newVersion = "v2.0.0",
                             bleMode = false, v101Mode = true)
@@ -222,9 +164,9 @@ suite "E2E emulator flash, version verify, and post-update clinical tests":
     assertAllCartridgeProfilesWork(dev)
 
   test "relock (CMD97*) leaves status=11 blocking test until CMD98* unlocks":
-    let chipBin = buildValidChipConfig()
-    let assayBin = buildValidAssayConfig()
-    let appBin = buildValidAppImage()
+    let chipBin = buildSyntheticChipConfig()
+    let assayBin = buildSyntheticAssayConfig()
+    let appBin = buildSyntheticAppImage()
 
     let dev = newFakeDevice(oldVersion = "v1.0.1", newVersion = "v2.0.0", bleMode = true)
     let rec = RecordingTransport(inner: dev, commands: @[])
@@ -232,6 +174,7 @@ suite "E2E emulator flash, version verify, and post-update clinical tests":
                           includeEsp = false, relockAfter = true)
 
     check dev.readerStatus == 11
+    check dev.computeLedsRgb(0) == [[0, 0, 0], [0, 0, 0], [0, 0, 0]]
     let blocked = dev.runCartridgeTest(1, removeAfter = false)
     check not blocked.ok
     check blocked.statusAfterInsert == 11
@@ -247,6 +190,72 @@ suite "E2E emulator flash, version verify, and post-update clinical tests":
     check tr.statusAfterTest == 8
     check tr.statusAfterRemove == 4
     check dev.readerStatus == 4
+    check dev.computeLedsRgb(0) == [[0, 0, 0], [200, 200, 150], [0, 0, 0]]
+
+  test "clinical result bitmasks, SWV/kinetics waveforms, sensor fault injection, and PWM LEDs":
+    let dev = newFakeDevice(oldVersion = "v2.0.0", newVersion = "v2.0.0", bleMode = true)
+    dev.locked = false
+    dev.readerStatus = 4
+    dev.chipSlot = buildSyntheticChipConfig()
+    dev.assaySlot = buildSyntheticAssayConfig()
+    dev.appliedChip = true
+    dev.appliedAssay = true
+
+    let outcomes: array[5, (set[0..3], uint8, array[3, array[3, int]])] = [
+      ({3},    0x08'u8, [[0, 1000, 0], [0, 0, 0], [0, 0, 0]]),
+      ({0, 3}, 0x09'u8, [[0, 0, 0], [0, 0, 0], [1000, 0, 0]]),
+      ({1, 3}, 0x0A'u8, [[0, 0, 0], [0, 0, 0], [0, 0, 750]]),
+      ({2, 3}, 0x0C'u8, [[0, 0, 0], [0, 0, 0], [1000, 500, 0]]),
+      ({},     0x00'u8, [[1000, 0, 750], [0, 0, 0], [1000, 0, 750]])
+    ]
+    for item in outcomes:
+      var cfg = defaultCartridgeSimConfig()
+      cfg.positiveChannels = item[0]
+      cfg.removeAfter = false
+      let tr = dev.runCartridgeTest(1, cfg)
+      check tr.ok
+      check tr.resultBitmask == item[1]
+      check dev.readerStatus == 8
+      check dev.computeLedsRgb(0) == item[2]
+      check dev.channels[0].swvVoltages.len == 121
+      check dev.channels[0].times.len == 52
+      check dev.channels[0].positive == (0 in item[0])
+      discard dev.removeCartridge()
+      check dev.readerStatus == 4
+
+    # Multi-positive {0, 1, 3} -> Red on tick 0, Blue on tick 25
+    var coCfg = defaultCartridgeSimConfig()
+    coCfg.positiveChannels = {0, 1, 3}
+    let trCo = dev.runCartridgeTest(1, coCfg)
+    check trCo.ok and trCo.resultBitmask == 0x0B'u8
+    check dev.computeLedsRgb(0) == [[0, 0, 0], [0, 0, 0], [1000, 0, 0]]
+    check dev.computeLedsRgb(25) == [[0, 0, 0], [0, 0, 0], [0, 0, 750]]
+    discard dev.removeCartridge()
+
+    # Fluidic fill fail -> status 6 -> LED 0+2 Red blink on tick 25
+    var ffdCfg = defaultCartridgeSimConfig()
+    ffdCfg.fluidicFillOk = false
+    let trFfd = dev.runCartridgeTest(1, ffdCfg)
+    check not trFfd.ok and trFfd.statusAfterTest == 6
+    check dev.computeLedsRgb(25) == [[1000, 0, 0], [0, 0, 0], [1000, 0, 0]]
+    discard dev.removeCartridge()
+
+    # Heater fail -> status 6 -> heaters not on target
+    var htrCfg = defaultCartridgeSimConfig()
+    htrCfg.heaterOk = false
+    let trHtr = dev.runCartridgeTest(1, htrCfg)
+    check not trHtr.ok and trHtr.statusAfterTest == 6
+    check not dev.heatersOnTarget
+    discard dev.removeCartridge()
+
+    # SWV peak > 140 uA -> status 7 -> LED 0 Red + LED 2 Magenta on tick 0
+    var pkCfg = defaultCartridgeSimConfig()
+    pkCfg.peakInRange = false
+    let trPk = dev.runCartridgeTest(1, pkCfg)
+    check not trPk.ok and trPk.statusAfterTest == 7
+    check dev.channels[0].swvCurrents[60] > 140.0
+    check dev.computeLedsRgb(0) == [[1000, 0, 0], [0, 0, 0], [1000, 0, 750]]
+    discard dev.removeCartridge()
 
   test "missing or corrupt config enters status=7 error state and clears cleanly":
     let dev = newFakeDevice(oldVersion = "v2.0.0", newVersion = "v2.0.0", bleMode = true)
@@ -260,7 +269,7 @@ suite "E2E emulator flash, version verify, and post-update clinical tests":
     check trMissing.statusAfterRemove == 4
 
     # Flash chip config only, with missing matching assay config
-    dev.chipSlot = buildValidChipConfig()
+    dev.chipSlot = buildSyntheticChipConfig()
     dev.appliedChip = true
     dev.assaySlot = newSeq[byte](Stm32ConfigSize)  # stageCount == 0
     dev.appliedAssay = true

@@ -235,7 +235,7 @@ static void dispatch_cmd(const char *cmd) {
         const char *assay_v = applied_assay ? MSG_NEW_MCU_VERSION : MSG_OLD_MCU_VERSION;
         char meta[512];
         snprintf(meta, sizeof(meta),
-                 "PCBA - SN: B2021226001746\r\n"
+                 "PCBA - SN: B0000000001234\r\n"
                  "Reader - SN: %s\r\n"
                  "Device Name: Metrix Reader\r\n"
                  "MCU Firmware Version: %s\r\n"

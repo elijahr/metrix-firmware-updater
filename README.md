@@ -1,115 +1,126 @@
 # Metrix Reader Gen 2 Firmware Updater
 
-See [docs/PROTOCOL_AND_RECOVERY.md](docs/PROTOCOL_AND_RECOVERY.md) for the complete hardware slot map, UART/BLE protocol specification, BLE passkey formula, and failure recovery procedures.
+**[Open the Web Updater](https://elijahr.github.io/metrix-firmware-updater/)**
 
-## 1. Platform Limits (Read First)
+Update your Metrix Reader Gen 2 from macOS, Windows, Linux, ChromeOS, or Android using Google Chrome or Microsoft Edge. Everything runs locally inside your browser—nothing leaves your computer or phone.
 
-This web app supports **Web Bluetooth** (BLE) and **Web Serial** (USB-C), both of which run **only on Chromium browsers**.
+> **Disclaimer & Legal Notice**
+> - **Unofficial & unaffiliated:** This is an independent, community-maintained open-source project. It is **not** affiliated with, endorsed by, sponsored by, or supported by Aptitude Medical Systems, Inc. "Metrix" and "Aptitude Medical Systems" are trademarks of their respective owners and are used solely to identify compatible hardware.
+> - **No vendor firmware included:** This repository and its web page contain **only** open-source updater code and documentation. No proprietary firmware files or vendor apps are hosted or distributed here. You download the official firmware package directly from Apple using your own Apple ID.
+> - **Use at your own risk / No warranty / Not a medical device:** This software is provided **"AS IS"** under the [MIT License](LICENSE), without warranty of any kind. Updating device firmware carries risk (including making a reader unusable) and may void manufacturer warranties. This tool does not perform diagnostic tests or provide medical advice.
 
-| Platform / Browser | Supported |
-|---|---|
-| Google Chrome (macOS, Windows, Linux, ChromeOS, Android) | Yes (Web Serial desktop only) |
-| Microsoft Edge (desktop) | Yes |
-| Safari (macOS, iOS, iPadOS) | **No** |
-| All browsers on iOS / iPadOS | **No** |
-| Firefox | **No** |
+---
 
-- You MUST open the page over **HTTPS** (for example, GitHub Pages) or `http://localhost`.
-- You MUST click a button on the page to start device selection.
-- The app never bundles, stores, or downloads vendor firmware. You must select local `.bin` files from your computer.
+## Before You Start
 
-## 2. Verified Flash Layout & Safety Rules
+You need four things:
 
-- **Verified flash map (`0x08010000` link base):** The bootloader lives at `0x08000000` (never erased), `CMD03` writes to the `0x08040000` staging slot (zero overlap with the active `0x08010000` slot), `CMD02` writes Assay Config (`0x08070000`), and `CMD01` writes Chip Config (`0x08078000`).
-- **Pre-flight cryptographic & structure gates:** Before transmitting any bytes, `validatePayload` verifies exact sizes, Cortex-M4F vectors, the `0x2A000`/`0x2FFFC` SHA-256 bootloader trailer, and `CMD01` Chip vs. `CMD02` Assay config headers.
-- **USB-C direct path (`460800` / `115200` 8N1):** Connecting via USB-C uses the onboard WCH CH340 bridge directly to STM32 `USART2` (`huart2`), bypassing the ESP32 with no BLE passkey required.
-- **BLE passkey derivation (`sn[8..13]`):** On real hardware, the static 6-digit BLE passkey is the last 6 digits of `Reader - SN` (for example, `R211123B001425` -> name `Metrix Reader 1425`, passkey `001425`).
-- **Spare unit first (D-4):** Always test on a **spare or verified unit** first.
-- **Confirm before apply (D-3) & Re-lock (D-7):** `CMD98` unlocks (`v2.0.0`) before the modal confirmation prompt; keep re-lock (`CMD97`) enabled. `CMD04*` triggers `__NVIC_SystemReset()` after `CMD03`.
-- **ESP32 OTA is optional and runs last over BLE only (D-1):** The ESP32 OTA (`ABF5`/`ABF6`) resets the BLE chip and is not available over USB-C.
+1. **Google Chrome or Microsoft Edge** (Safari, Firefox, and iPhone/iPad browsers cannot talk to USB or Bluetooth devices from web pages).
+   - **Desktop (Mac, Windows, Linux, ChromeOS):** Chrome or Edge supports both USB-C and Bluetooth.
+   - **Android:** Chrome supports Bluetooth.
+2. **A connection method:**
+   - **USB-C data cable (recommended on desktop):** Fastest and most reliable. Make sure it transfers data, not just power.
+   - **Bluetooth:** Works on desktop and Android. Keep the reader powered on with its USB power adapter or cable.
+3. **An empty reader:** Make sure **no test cartridge** is inserted during the update.
+4. **An Apple ID** (free) to download the official Metrix firmware app file (`app.ipa`) once.
 
-## 3. Build and Tier-1 Tests (Nim 2.2.12)
+---
 
-Requirements: **Nim 2.2.12** and **nimble** (zero external Nimble packages required; standard library only).
+## How to Update Your Reader (3 Steps)
 
-Run the native Tier-1 unit test suite:
+### Step 1: Download the official firmware file (`app.ipa`)
+
+Open a terminal window (**Terminal** on Mac/Linux, or **PowerShell** / **Command Prompt** on Windows):
+
+1. Make sure your Apple ID has accepted Apple's App Store terms. If it is a new Apple ID, sign in once inside **iTunes**, **Apple Music**, or **Apple TV** on Windows or Mac first.
+2. Install [`ipatool`](https://github.com/majd/ipatool/releases):
+   - **Mac (with Homebrew):** run `brew install ipatool`
+   - **Windows / Linux / Mac (manual):** download the zip for your system from the [`ipatool` releases page](https://github.com/majd/ipatool/releases) and extract it.
+3. Sign in to Apple and download the official updater app (`app.ipa`):
 
 ```bash
+ipatool auth login
+ipatool search "Metrix" --platform iphone
+ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-reader-firmware-updater -o app.ipa
+```
+
+- Approve the two-factor verification prompt when Apple asks.
+- If `ipatool` gives you a sign-in error, check the [`ipatool` GitHub issues](https://github.com/majd/ipatool/issues) for fixes from other users.
+- **Select the file in your browser:** Open **[the Web Updater](https://elijahr.github.io/metrix-firmware-updater/)** and pick `app.ipa` directly in Step 1. Your browser unpacks and checks the firmware files locally before enabling Step 2.
+
+---
+
+### Step 2: Connect your reader
+
+1. Keep your reader powered on with **no cartridge inserted**.
+2. Click **Connect with USB-C Cable** (recommended on desktop) or **Connect with Bluetooth**.
+3. Pick your reader in the browser popup:
+   - **USB-C:** Choose the USB serial port (often labeled `USB Serial` or `CH340`).
+   - **Bluetooth:** Choose **`Metrix Reader XXXX`**. If your computer or phone asks for a pairing PIN, enter the **last 6 digits** of the serial number printed on the bottom label of your reader (for example, `R000000B001234` uses `001234`).
+
+---
+
+### Step 3: Update and wait
+
+1. Click **Update Reader** and keep the reader plugged in until the progress bar finishes (usually 1–3 minutes).
+2. If the screen asks you to restart the reader, unplug power for 5 seconds and plug it back in.
+3. Wait for the center light on the reader to turn steady white.
+
+---
+
+## Troubleshooting & Common Questions
+
+**What if the update stops halfway or loses connection?**
+Your reader downloads main firmware into a separate staging bank first, so an interrupted update will **not** overwrite your working firmware. Unplug power for 5 seconds, plug it back in, and retry using a USB-C data cable.
+
+**Bluetooth asks for a PIN or keeps disconnecting**
+Enter the **last 6 digits** of the serial number on the bottom of your reader. If your computer or phone fails right after selecting the device, open your system Bluetooth settings, **Forget / Remove** `Metrix Reader`, and connect again from the web page.
+
+**My computer does not show a USB device**
+Many USB-C charging cables only carry power wires. Try a different USB-C cable that supports data transfer. On macOS/Windows/Linux, the reader's CH340 USB chip usually works with built-in drivers; if needed, check that your cable is plugged directly into your computer.
+
+**What is the difference between updating over USB-C vs. Bluetooth?**
+- **USB-C** updates all three files needed to run tests (main reader firmware, test types, and test procedures).
+- **Bluetooth** updates those same three files **plus** the reader's Bluetooth chip (`v1.0.6`). Updating the Bluetooth chip does not change how tests run; you only need it if you want the Bluetooth radio updated as well.
+
+---
+
+## For Developers
+
+### Build & Run Tests (Nim 2.2.12)
+
+Requirements: **Nim 2.2.12** and **nimble** (standard library only; zero external Nimble dependencies).
+
+```bash
+# Run native unit and protocol tests
 nimble test
-```
 
-Compile the static browser application (`public/app.js`, gitignored):
-
-```bash
+# Compile the browser app (public/app.js is gitignored; GitHub Actions builds it for Pages)
 nim js -d:release --hints:off -o:public/app.js src/main.nim
-```
 
-Serve `public/` locally for browser testing:
-
-```bash
+# Serve locally in Chrome/Edge
 python3 -m http.server 8080 --directory public
 ```
 
-Open `http://localhost:8080` in Google Chrome.
+### Real-Binary ARM Cortex-M4F Emulator
 
-## 4. Extract Payloads From the Vendor App
-
-The repo never contains vendor `.ipa` or `.bin` files. Run `scripts/fetch_payloads.sh` to extract the four firmware payloads into `./payloads/` (gitignored):
+Toggle **Developer Mode** in the web updater, open the **Emulator** tab, and start the local Unicorn Engine bridge (`STM32_Application-v2.0.0-gen2.2-main.bin` in ARM Cortex-M4F emulation with live heater, SWV/LAMP waveform, PWM LED, and UART output):
 
 ```bash
-bash scripts/fetch_payloads.sh --help
-bash scripts/fetch_payloads.sh
+# Extract payloads into ./payloads/ (gitignored)
+bash scripts/fetch_payloads.sh app.ipa
+
+# Run automated Unicorn E2E test suite
+uv run --with unicorn python3 scripts/e2e_unicorn_harness.py
+
+# Or start the web UI emulator server on http://127.0.0.1:8676
+uv run --with unicorn python3 scripts/e2e_unicorn_harness.py --serve --port 8676
 ```
 
-Prerequisites and known `ipatool` issues:
+### ESP32-S3 BLE Bridge Emulator (`emulator/`)
 
-1. Install `ipatool` (for example, `brew install ipatool`).
-2. Sign in with an Apple account that owns (or can acquire) the free app `com.aptitudemedical.metrix-reader-firmware-updater`:
-   ```bash
-   ipatool auth login
-   ```
-3. Approve the two-factor authentication (2FA / MFA) prompt on an Apple device.
-4. Apple's store API frequently returns transient `502` or `504` errors. `scripts/fetch_payloads.sh` retries transient `5xx` errors automatically and verifies exact filenames and byte sizes (`196608`, `32768`, `32768`, `796592`).
+[emulator/](emulator/) contains an ESP-IDF v5.3 firmware scaffold implementing GATT service `0xABF0` (`ABF1`–`ABF6`), static passkey pairing (`Metrix Reader 3456` / `123456`), `##` fragmentation, and `huart6` `ACK0x` tokens. Build and flash with `ESP-IDF v5.3.1` (`cd emulator/firmware && idf.py set-target esp32s3 && idf.py build flash monitor`) or use the browser flasher deployed under `/emulator/` on GitHub Pages.
 
-## 5. ESP32-S3 Emulator (Tier-2 Test Target)
+### Protocol & Recovery Reference
 
-The ESP32-S3 emulator implements the real GATT service (`0xABF0`, `ABF1`–`ABF6`, `"AMS"` manufacturer data), `##` ABF2 fragmentation, Security Manager pairing (`SC + MITM + BOND`), STM32 `huart6` BLE tokens (`ACK01`..`ACK05`, caret-delimited `CMD17*`, `CMD10*` metadata report, `CMD04*` reboot, `MOD00`–`MOD03`), and the ESP32 `ABF6` `uint8_t` length truncation defect (`D1`) without touching real STM32 flash.
-
-- **Simulated serial number:** `R211123B123456`
-- **Advertised BLE name:** `Metrix Reader 3456`
-- **Static test passkey:** `123456` (last 6 digits `sn[8..13]`; enter this passkey once if your OS shows a Bluetooth pairing dialog on first connect)
-
-### Flash Path A: Web Serial Browser Flasher (No Local Toolchain)
-
-1. Open `/emulator/` on the deployed GitHub Pages site in Chrome or Edge on desktop.
-2. Connect the ESP32-S3 board over USB.
-3. Click **Connect & Flash Emulator** and select the serial port.
-
-### Flash Path B: Prebuilt Binaries + `esptool.py`
-
-Flash the ESP32-S3 binaries at the standard offsets:
-
-```bash
-esptool.py --chip esp32s3 write_flash \
-  0x0 bootloader.bin \
-  0x8000 partition-table.bin \
-  0x10000 metrix_emulator.bin
-```
-
-### Flash Path C: Build and Flash From Source (`ESP-IDF v5.3.1`)
-
-```bash
-source ~/esp/esp-idf/export.sh
-cd emulator/firmware
-idf.py set-target esp32s3
-idf.py build
-idf.py flash monitor
-```
-
-## 6. Three Test Tiers
-
-| Tier | Target | Scope | Command / Action |
-|---|---|---|---|
-| **Tier 1** | Native Nim + `FakeDevice` | `##` codec, SHA-256 trailer + Assay/Chip header gates, `ACK0x` + `v1.0.1` fallback state machine, `streamAbf1` halving/pacing | `nimble test` (CI on every push) |
-| **Tier 2** | Flashed ESP32-S3 emulator | Real Web Bluetooth (`transport_webble.nim`), OS passkey pairing, negotiated MTU, `ACK0x` notifications, USB-serial log match | Chrome + `idf.py monitor` |
-| **Tier 3** | Real Metrix Reader (spare) | End-to-end USB-C (`Web Serial`) or BLE update + re-lock | Manual run on spare unit only |
+See [docs/PROTOCOL_AND_RECOVERY.md](docs/PROTOCOL_AND_RECOVERY.md) for the STM32L4 flash layout, dual-UART `huart2`/`huart6` protocol spec, SHA-256 bootloader trailer validation, `esp32_ble_ota` quirks, LED PWM timer table, and recovery playbook.

@@ -70,6 +70,16 @@ suite "Stm32 app sequencer":
     let res = waitFor runApp(ctxFor(dev, newSeq[byte](Stm32AppSize)))
     check res.newVersion == "v2.0.0"
     check res.relocked
+  test "re-flashing v2.0.0 onto v2.0.0 returns immediately after CMD04* reboot without polling timeout":
+    let dev = newFakeDevice(oldVersion = "v2.0.0", newVersion = "v2.0.0", bleMode = true)
+    var ctx = ctxFor(dev, newSeq[byte](Stm32AppSize))
+    ctx.tVersionPoll = 2000
+    ctx.tVersionStep = 20
+    let t0 = epochTime()
+    let res = waitFor runApp(ctx)
+    check res.newVersion == "v2.0.0"
+    check res.relocked
+    check (epochTime() - t0) < 0.8
   test "v1.0.1 mode falls back CMD17*->CMD10*, flashes CMD03*->CMD04*, reads v2.0.0":
     let dev = newFakeDevice(oldVersion = "v1.0.1", newVersion = "v2.0.0", v101Mode = true)
     let res = waitFor runApp(ctxFor(dev, newSeq[byte](Stm32AppSize)))
@@ -170,6 +180,25 @@ suite "Post-reboot USB-C gate & baud switch":
     check t.cycleCount == 1
     check t.sawPostRebootMod03
 
+type SilentUnlockTransport = ref object of Transport
+  inner: FakeDevice
+
+proc newSilentUnlock(d: FakeDevice): SilentUnlockTransport =
+  SilentUnlockTransport(inner: d)
+
+method connect(t: SilentUnlockTransport): Future[void] = t.inner.connect()
+method disconnect(t: SilentUnlockTransport): Future[void] = t.inner.disconnect()
+method startNotify(t: SilentUnlockTransport; uuid: cstring; cb: NotifyCb): Future[void] =
+  t.inner.startNotify(uuid, cb)
+method onDisconnect(t: SilentUnlockTransport; cb: DisconnectCb) = t.inner.onDisconnect(cb)
+method supportsWriteResponse(t: SilentUnlockTransport; uuid: cstring): bool =
+  t.inner.supportsWriteResponse(uuid)
+method isSerial(t: SilentUnlockTransport): bool = t.inner.isSerial()
+method write(t: SilentUnlockTransport; uuid: cstring; data: seq[byte]; wr: bool): Future[void] =
+  if uuid == Abf1 and asStr(data) == CmdUnlock & "*":
+    result = newFuture[void]("silent.cmd98"); result.complete(); return
+  t.inner.write(uuid, data, wr)
+
 suite "Stm32 config sequencer":
   test "assay config (CMD02) flashes 32768 bytes and re-locks":
     let dev = newFakeDevice()
@@ -201,6 +230,24 @@ suite "Stm32 config sequencer":
     expect PayloadError:
       discard waitFor runConfig(ctx)
     check dev.writeCount == 0
+  test "proceeds to CMD01* when CMD98* is silent (status 6/7/8 after clinical test)":
+    let dev = newFakeDevice(bleMode = true)
+    dev.locked = false
+    let wrap = newSilentUnlock(dev)
+    var logs: seq[string] = @[]
+    var ctx = UpdateContext(
+      transport: wrap, protocol: newStm32Protocol(wrap, initSppCodec()),
+      payloadBytes: newSeq[byte](Stm32ConfigSize), chunkSize: Abf1ChunkDefault, pace256Ms: 0,
+      confirm: okConfirm, log: proc(s: string) = logs.add(s), relock: false,
+      cfgCmd: CmdChip, cfgPrompt: MatchPromptChip,
+      tPrompt: 120, tSizeEcho: 500, tSuccess: 500, tVersionPoll: 500, tVersionStep: 20)
+    let res = waitFor runConfig(ctx)
+    check not res.relocked
+    check dev.chipSlot == ctx.payloadBytes
+    var sawWarn = false
+    for l in logs:
+      if l.contains("CMD98* silent"): sawWarn = true
+    check sawWarn
 
 type DropFirstEndTransport = ref object of Transport
   endWrites: int

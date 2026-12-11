@@ -66,7 +66,40 @@ suite "payloads":
     expect PayloadError: discard validatePayload(pkStm32AssayConfig, makeChip())
     expect PayloadError: discard validatePayload(pkStm32ChipConfig, makeAssay())
 
-  test "esp32-app requires first byte 0xE9":
+  test "esp32-app requires first byte 0xE9 and esp_app_desc magic for full binaries":
     check validatePayload(pkEsp32App, esp(1024)).size == 1024
     expect PayloadError: discard validatePayload(pkEsp32App, z(1024))
     expect PayloadError: discard validatePayload(pkEsp32App, z(0))
+
+    var bigEsp = esp(8192)
+    bigEsp[1] = 5'u8
+    expect PayloadError: discard validatePayload(pkEsp32App, bigEsp) # missing 0xABCD5432
+    writeU32LE(bigEsp, 0x20, 0xABCD_5432'u32)
+    let ver = "v1.0.6"
+    for i, c in ver: bigEsp[0x30 + i] = byte(c)
+    let proj = "esp32_ble_ota"
+    for i, c in proj: bigEsp[0x50 + i] = byte(c)
+    let espSummary = inspectPayload(pkEsp32App, bigEsp)
+    check espSummary.contains("OK: ESP32-S3 OTA")
+    check espSummary.contains("project=esp32_ble_ota")
+
+  test "cross-type detection catches swapped files and inspectPayload summarizes valid files":
+    let app = makeSignedApp()
+    let assay = makeAssay()
+    var chip = makeChip()
+    chip[0x400] = 1'u8
+    let chipName = "COVID FLU"
+    for i, c in chipName: chip[0x401 + i] = byte(c)
+
+    # Swapping app into chip/assay or assay into app raises explicit cross-slot errors
+    expect PayloadError: discard validatePayload(pkStm32App, assay)
+    expect PayloadError: discard validatePayload(pkStm32ChipConfig, app)
+    expect PayloadError: discard validatePayload(pkStm32AssayConfig, chip)
+    expect PayloadError: discard validatePayload(pkEsp32App, app)
+
+    let appInfo = inspectPayload(pkStm32App, app)
+    check appInfo.contains("SHA-256 @ 0x2A000 verified")
+    let assayInfo = inspectPayload(pkStm32AssayConfig, assay)
+    check assayInfo.contains("bs1-2heater_4stage (4 stg)")
+    let chipInfo = inspectPayload(pkStm32ChipConfig, chip)
+    check chipInfo.contains("#1 COVID FLU")

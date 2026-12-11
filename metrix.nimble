@@ -1,6 +1,6 @@
 version       = "0.1.0"
-author        = "Metrix updater"
-description   = "Metrix Reader Gen 2 firmware updater (Web Bluetooth, nim js)"
+author        = "Elijah Shaw-Rutschman"
+description   = "Unofficial open-source Web Bluetooth / Web Serial firmware updater for the Metrix Reader Gen 2"
 license       = "MIT"
 srcDir        = "src"
 # No runtime deps beyond the Nim standard library.

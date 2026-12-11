@@ -8,6 +8,11 @@ jobs:
       - uses: jiro4989/setup-nim-action@v2
         with:
           nim-version: '2.2.12'
+      - run: |
+          if git ls-files '*.ipa' '*STM32_*.bin' '*esp32_ble_ota*.bin' | grep -q .; then
+            echo "ERROR: vendor firmware found in git index!" >&2
+            exit 1
+          fi
       - run: nimble test
       - run: nim js -d:release --hints:off -o:public/app.js src/main.nim
       - run: test -f public/app.js

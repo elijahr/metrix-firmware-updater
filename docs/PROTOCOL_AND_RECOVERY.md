@@ -1,6 +1,6 @@
 # Metrix Reader Gen 2 — Protocol Architecture, Firmware Slots, and Recovery Reference
 
-> This document records empirical findings obtained from static disassembly + Unicorn ARM Cortex-M4F emulation of `STM32_Application-v2.0.0-gen2.2-main.bin`, static RE of `esp32_ble_ota-v1.0.6.bin`, and read-only serial/BLE observation of a live unit (`Reader SN: R211123B001425`, PCBA `801-00009_RevA`, MCU `v1.0.1`).
+> This document records empirical findings obtained from static disassembly + Unicorn ARM Cortex-M4F emulation of `STM32_Application-v2.0.0-gen2.2-main.bin`, static RE of `esp32_ble_ota-v1.0.6.bin`, and read-only serial/BLE observation of a live unit (PCBA `801-00009_RevA`, MCU `v1.0.1`).
 
 ---
 
@@ -58,7 +58,7 @@ Although the STM32 application does not hash the incoming UART stream itself (co
 
 **Custom-firmware implication:** Official vendor images pass because they carry this valid digest and 128-byte signature. If the immutable `0x08000000` bootloader validates that 128-byte signature (e.g., RSA-1024) in addition to the SHA-256 digest, custom/modified STM32 application builds flashed over `CMD03*` will be rejected by the bootloader without SWD key/bootloader replacement. Neither `STM32_Config_Assay` nor `STM32_Config_Chip` contains a hash or signature trailer.
 
-Our pre-flight validator in [payloads.nim](file:///Users/eek/Development/metrix-firmware-updater/src/metrix/payloads.nim) verifies both the Cortex-M4F vector table and this `0x2A000`/`0x2FFFC` SHA-256 trailer before transmitting any bytes.
+Our pre-flight validator in [payloads.nim](../src/metrix/payloads.nim) verifies both the Cortex-M4F vector table and this `0x2A000`/`0x2FFFC` SHA-256 trailer before transmitting any bytes.
 
 ### 1.4 Config Slot Binary Layouts
 
@@ -66,6 +66,37 @@ Our pre-flight validator in [payloads.nim](file:///Users/eek/Development/metrix-
   Array of `0x800`-byte (2 KB) assay records (`bs1-2heater_4stage` at `0x0000`, `bs3-2heater_1stage` at `0x0800`, `bs6-2heater_4stage` at `0x1000`, `bs7-2heater_4stage` at `0x1800`). Offset `+0x40` holds stage count (`1..16`), and `+0x41` (`0x08070041`) holds `'v2.0.0-gen2.2'` reported as `Assay Manager Version`.
 - **Chip Selection Config (`CMD01*`, `0x08078000`, `STM32_Config_Chip-v2.0.0-gen2.2-main.bin`):**
   Array of `0x400`-byte (1 KB) chip profiles (slot 0 at `0x0000` is all `0x00`; slots at `0x0400`, `0x0C00`, `0x1800`, `0x1C00` contain `COVID FLU`, `DEMO`, `COVID 510K`, `COVID`). Offset `0x0700` (`0x08078700`) holds `'v2.0.0-gen2.2'` reported as `Chip Config Version`.
+
+### 1.5 Acquiring the Vendor `.ipa` & Extracting the Firmware Payloads
+
+Apple FairPlay DRM inside the vendor iOS app (`com.aptitudemedical.metrix-reader-firmware-updater`) only encrypts the native Mach-O executable (`Payload/MetrixReaderFirmwareUpdater.app/MetrixReaderFirmwareUpdater`). The four firmware `.bin` payloads are plain, unencrypted assets bundled directly inside the standard ZIP container of the `.ipa`.
+
+- **Download `.ipa` via `ipatool` (Windows, macOS, Linux — no iOS device required):**
+  *(Note: Your Apple ID must have accepted Apple's store terms — if using a new Apple ID, sign in once in iTunes, Apple Music, or Apple TV on Windows or Mac first. If you have trouble authenticating, search the [`ipatool` GitHub issues](https://github.com/majd/ipatool/issues) for users facing similar issues and suggested solutions.)*
+  ```bash
+  brew install ipatool   # or download from https://github.com/majd/ipatool/releases
+  ipatool auth login
+  ipatool search "Metrix" --platform iphone
+  ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-reader-firmware-updater -o app.ipa
+  ```
+- **Split the 4 firmware files out of the `.ipa`:**
+  - Automated script (downloads or reads a local `.ipa` and validates exact byte counts):
+    ```bash
+    bash scripts/fetch_payloads.sh app.ipa
+    ```
+  - Direct `unzip`:
+    ```bash
+    mkdir -p payloads
+    unzip -j app.ipa "Payload/MetrixReaderFirmwareUpdater.app/*.bin" -d payloads/
+    ```
+  - Manual GUI: rename `app.ipa` to `app.zip`, extract, open `Payload/MetrixReaderFirmwareUpdater.app` (on macOS Finder: right-click → **Show Package Contents**), and copy the four payloads below (ignoring the 23-byte `META-INF/com.apple.FixedZipMetadata.bin`).
+
+| File inside `Payload/MetrixReaderFirmwareUpdater.app/` | Command / Flash Target | Size | Verified SHA-256 |
+|---|---|---|---|
+| `STM32_Application-v2.0.0-gen2.2-main.bin` | `CMD03` (`0x08040000` → `0x08010000`) | `196,608` B | `4ef0e7da9dd563a3fae3fe742efe7ecd04154b6bcd011974f53f9eba3f505b6d` |
+| `STM32_Config_Assay-v2.0.0-gen2.2-main.bin` | `CMD02` (`0x08070000`) | `32,768` B | `bf381443e98de3892d982638b2bf7bb60bec59711d7a6bda3026e9a5b0e94cb9` |
+| `STM32_Config_Chip-v2.0.0-gen2.2-main.bin` | `CMD01` (`0x08078000`) | `32,768` B | `4de69430d02e5a54921e7ea519e598b45cd09e7de2eb9c34997051879cea1187` |
+| `esp32_ble_ota-v1.0.6.bin` | `ABF5`/`ABF6` (ESP32 OTA partition) | `796,592` B | `dd69c33c9cd4dd9116251e7df6cc5bbbf88a99af5861159bdd32901f6d30b9ba` |
 
 ---
 
@@ -81,15 +112,15 @@ The STM32 command parser (`0x0801c698`, `flag` in `r1`) behaves differently depe
 ### 2.1 Framing Rules & Quirks
 1. **8-byte command buffer (`0x20006064` / `0x20006070`):** Commands accumulate byte-by-byte until `'*'` (`0x2A`). Sending `> 7` non-`*` characters resets the buffer and prints `"Command too long, please re-send!\r\n"`.
 2. **Never append `\r` or `\n`:** Trailing `\r\n` stays in the buffer and prefixes the next command! Always send a bare `'*'` first after opening a serial port to flush any line noise (`b'\x88\x04\xffD\xfe'` observed on CH340 power-up).
-3. **`v2.0.0` wired serial gate `[0x200005b4]` (`0x0801e116` & `0x0801c6ca`):** On `v2.0.0`, `debug_print_enable` (`0x200005b4`) is cleared to `0` at the end of `main` boot init (`0x0801e114`–`0x0801e118`), causing `huart2` (`flag = 0`) to silently ignore all non-`MOD` commands (`0x0801c6ae`–`0x0801c6ca`) until `MOD03*` or `MOD01*` is received. Because this reset happens on **every reboot**, `pollVersion` and `runApp`/`runConfig` ([sequencers.nim](file:///Users/eek/Development/metrix-firmware-updater/src/metrix/sequencers.nim)) send `MOD03*` (`enableDebugMode`) both initially and inside every post-reboot poll iteration before `CMD17*` / `CMD97*`.
-4. **`v1.0.1` (`460800`) -> `v2.0.0` (`115200`) USB-C baud transition (`0x0802086c` / `0x08021a34`):** Empirically measured on live `v1.0.1` `/dev/cu.usbserial-10`: `460800 8N1` yields clean ASCII while `115200` yields 6-byte misframed data. By contrast, disassembly of `STM32_Application-v2.0.0-gen2.2-main.bin` shows `SystemClock_Config` (`0x0802086c`) running internal `HSI = 16 MHz` through `PLL M=1, N=8, R=2` (`SYSCLK = PCLK1 = PCLK2 = 64 MHz`), with `MX_USART1_UART_Init` (`0x0802199c`), `MX_USART2_UART_Init` (`0x08021a34`), and `MX_USART3_UART_Init` (`0x08021acc`) all initializing `BaudRate = 0x1c200` (`115,200` baud) — matching `esp32_ble_ota-v1.0.6.bin` `uart_init` (`0x4200dc44`) on `UART_NUM_1` (`115,200` baud). Accordingly, `WebSerialTransport` ([transport_webserial.nim](file:///Users/eek/Development/metrix-firmware-updater/src/metrix/transport_webserial.nim)) probes `460800` then `115200` on initial connect, and `pollVersion` calls `cycleBaud()` on timeout so a USB-C upgrade from `v1.0.1` to `v2.0.0` automatically follows the baud switch across reboot.
+3. **`v2.0.0` wired serial gate `[0x200005b4]` (`0x0801e116` & `0x0801c6ca`):** On `v2.0.0`, `debug_print_enable` (`0x200005b4`) is cleared to `0` at the end of `main` boot init (`0x0801e114`–`0x0801e118`), causing `huart2` (`flag = 0`) to silently ignore all non-`MOD` commands (`0x0801c6ae`–`0x0801c6ca`) until `MOD03*` or `MOD01*` is received. Because this reset happens on **every reboot**, `pollVersion` and `runApp`/`runConfig` ([sequencers.nim](../src/metrix/sequencers.nim)) send `MOD03*` (`enableDebugMode`) both initially and inside every post-reboot poll iteration before `CMD17*` / `CMD97*`.
+4. **`v1.0.1` (`460800`) -> `v2.0.0` (`115200`) USB-C baud transition (`0x0802086c` / `0x08021a34`):** Empirically measured on live `v1.0.1` hardware over USB-C: `460800 8N1` yields clean ASCII while `115200` yields 6-byte misframed data. By contrast, disassembly of `STM32_Application-v2.0.0-gen2.2-main.bin` shows `SystemClock_Config` (`0x0802086c`) running internal `HSI = 16 MHz` through `PLL M=1, N=8, R=2` (`SYSCLK = PCLK1 = PCLK2 = 64 MHz`), with `MX_USART1_UART_Init` (`0x0802199c`), `MX_USART2_UART_Init` (`0x08021a34`), and `MX_USART3_UART_Init` (`0x08021acc`) all initializing `BaudRate = 0x1c200` (`115,200` baud) — matching `esp32_ble_ota-v1.0.6.bin` `uart_init` (`0x4200dc44`) on `UART_NUM_1` (`115,200` baud). Accordingly, `WebSerialTransport` ([transport_webserial.nim](../src/metrix/transport_webserial.nim)) probes `460800` then `115200` on initial connect, and `pollVersion` calls `cycleBaud()` on timeout so a USB-C upgrade from `v1.0.1` to `v2.0.0` automatically follows the baud switch across reboot.
 
 ### 2.2 Firmware Version Differences (`v1.0.1` Live Unit vs. `v2.0.0` IPA Binary)
 
 | Command | `v1.0.1` Live Hardware (`huart2`) | `v2.0.0` (`flag = 0` USB-C) | `v2.0.0` (`flag = 1` BLE) |
 |---|---|---|---|
 | `MOD03*` | `Unknown OTA request` | `Current Mode: debug. Mode switched successfully!` (`status == 4`, `[0x200005b4]=1`); or `Cannot switch mode now...` if `status != 4` | Silent on success (`status == 4`, logs only to `huart2`); **`ACK03`** if `status != 4` (`0x0801c63c`) |
-| `CMD98*` | `Unknown OTA request` | `^^^^^Reader unlocked...` (`status 11 -> 4`, or `11 -> 3` if cartridge inserted) | `ACK01` |
+| `CMD98*` | `Unknown OTA request` | `^^^^^Reader unlocked...` (`status 11 -> 4`); returns only `Command received: CMD98` with no unlock reply in `status 6/7/8` | `ACK01` in `status 4/11`; **silent (`b''`) in `status 6/7/8`** |
 | `CMD97*` | `Unknown OTA request` | `^^^^^Reader locked...` (`status 4 -> 11`) | `ACK01` |
 | `CMD17*` | `Unknown OTA request` | `^<SN>/<mcu>/<355>/<chip>/<assay>/<pn>^...\r\n` | `^...^...\r\n` + `ACK01` |
 | `CMD10*` | 16-line key/value report + `Device meta data report done!` | Same 16-line key/value report | Same 16-line report + `ACK01` |
@@ -98,8 +129,9 @@ The STM32 command parser (`0x0801c698`, `flag` in `r1`) behaves differently depe
 | `CMD04*` | Resets (`__NVIC_SystemReset`); `v1.0.1` updates require physical power cycle per iOS app logs | Resets (`__NVIC_SystemReset`) | `ACK01` then resets |
 
 > **Why `CMD98*` is optional for OTA — and why `CMD97*` blocks clinical tests (`0x0801c6de..0x0801c6fc`, `0x0801e1a0`):**
-> - In `v2.0.0`, OTA commands (`CMD01*`..`CMD04*`, `CMD10*`, `CMD17*`) are only blocked when `_reader_status` is in `{1, 2, 3, 5}` (`BOOTING`, `SENSOR_LOADED`, `TESTING`, `BOOT_FAILED`). `_reader_status == 11` (`STATION_LOCKED`) allows OTA commands cleanly.
-> - However, `_reader_status == 11` **blocks starting any clinical cartridge test** (`0x0801e1a0`, and `MOD03*`/`MOD00*` also fail with `"Cannot switch mode now"` / `ACK03` while `status == 11`). Unless cleared by `CMD98*` or a power-cycle (reboot resets status to `4`), a reader left re-locked via `CMD97*` appears dead to cartridge insertion. For bench/standalone workflows, `#chk-relock` defaults to unchecked in [index.html](file:///Users/eek/Development/metrix-firmware-updater/public/index.html).
+> - In `v2.0.0`, OTA commands (`CMD01*`..`CMD04*`, `CMD10*`, `CMD17*`) succeed directly in `status = 4, 6, 7, 8, 11` without sending `CMD98*` first; they are only blocked when `_reader_status` is in `{1, 2, 3, 5}` (`BOOTING`, `SENSOR_LOADED`, `TESTING`, `BOOT_FAILED`).
+> - By contrast, `CMD98*` only replies (`ACK01` / `Reader unlocked`) in `status = 4` (`READY`) or `status = 11` (`STATION_LOCKED`) and is completely silent (`b''`) on BLE `huart6` in `status = 6, 7, 8` (for example right after a clinical test completes before cartridge removal). Accordingly, `stm32FlashPhase` in [sequencers.nim](../src/metrix/sequencers.nim) treats `CMD98*` as best-effort with a 1.5 s cap and proceeds to `CMD01*`/`CMD02*`/`CMD03*` even if `CMD98*` is silent.
+> - However, `_reader_status == 11` **blocks starting any clinical cartridge test** (`0x0801e1a0`, and `MOD03*`/`MOD00*` also fail with `"Cannot switch mode now"` / `ACK03` while `status == 11`). Unless cleared by `CMD98*` or a power-cycle (reboot resets status to `4`), a reader left re-locked via `CMD97*` appears dead to cartridge insertion. For bench/standalone workflows, `#chk-relock` defaults to unchecked in [index.html](../public/index.html).
 > - Because `switch_mode` (`0x0801c5f8..0x0801c66a`) emits **no** BLE reply on success and `ACK03` if status `!= 4` (while BLE `flag = 1` bypasses `[0x200005b4]` anyway), `sequencers.nim` calls `enableDebugMode` (`MOD03*`) strictly on wired serial transports (`transport.isSerial()`).
 
 ### 2.2b `_reader_status` State Machine & Clinical Test Execution (`0x0801dfec`, `0x08011ecc`, `0x0801e160`)
@@ -121,11 +153,11 @@ The STM32 command parser (`0x0801c698`, `flag` in `r1`) behaves differently depe
 
 During `CMD01`/`CMD02`/`CMD03`, `dispatch_cmd` (`0x0801c698`) executes **inside `HAL_UART_RxCpltCallback` (UART IRQ context)** and calls `HAL_UART_Receive(huart, &b, 1, 0xFFFFFFFF)` (`0x08028484`), ignoring return codes and `USART_ISR_ORE` (overrun error). Every 256 bytes, the STM32 halts UART polling to execute `0x0801d7c8` (`FLASH_Program` for 32 × 64-bit doublewords ≈ 2.8 ms on STM32L4). Any write slice crossing a 256-byte boundary transmits byte `256+` while the CPU is stalled in internal flash programming, risking `USART_ISR_ORE` byte loss and leaving the ISR hung forever waiting for the missing byte (`[updateStuck]`).
 
-Accordingly, `streamAbf1` in [sequencers.nim](file:///Users/eek/Development/metrix-firmware-updater/src/metrix/sequencers.nim) **always clamps every write slice to the next 256-byte boundary** (`min(off + chunk, ((off div 256) + 1) * 256)`) and enforces a `>= 10 ms` pause at every 256-byte boundary, preventing straddling even when dynamic MTU halving selects non-divisors (`45`, `22`, `20`).
+Accordingly, `streamAbf1` in [sequencers.nim](../src/metrix/sequencers.nim) **always clamps every write slice to the next 256-byte boundary** (`min(off + chunk, ((off div 256) + 1) * 256)`) and enforces a `>= 10 ms` pause at every 256-byte boundary, preventing straddling even when dynamic MTU halving selects non-divisors (`45`, `22`, `20`).
 
 ### 2.4 Vendor Execution Order & Power-Cycle Requirement
 
-Both the vendor iOS app's static plan table (`0x0EE2F8..0x0EE408`) and `OSLOG` (`[0x0e0800]`, `[0x0e0940]`) enforce a strict update order (matched in [ui.nim](file:///Users/eek/Development/metrix-firmware-updater/src/metrix/ui.nim)):
+Both the vendor iOS app's static plan table (`0x0EE2F8..0x0EE408`) and `OSLOG` (`[0x0e0800]`, `[0x0e0940]`) enforce a strict update order (matched in [ui.nim](../src/metrix/ui.nim)):
 1. **`CMD01*`** (`STM32_Config_Chip`, `0x08078000`, 32 KB)
 2. **`CMD02*`** (`STM32_Config_Assay`, `0x08070000`, 32 KB)
 3. **`CMD03*`** (`STM32_Application`, `0x08040000`, 192 KB) — in `v2.0.0`, `CMD03*` itself calls `0x0801d234` to write Page 31 (`0x0800F800 = 1`) before reporting `"Boot info updated successfully!"` / `ACK01`.
@@ -149,16 +181,16 @@ Both the vendor iOS app's static plan table (`0x0EE2F8..0x0EE408`) and `OSLOG` (
 
 ### 3.2 BLE Pairing Passkey Derivation
 On boot, the STM32 (`0x0801c4c8`) sends `{"s":1}*` followed by the `Reader - SN` string over `huart6` (`UART_NUM_1` on ESP32):
-- **Advertised Name:** `"Metrix Reader " + sn[10..13]` (e.g., `R211123B001425` → **`Metrix Reader 1425`**).
+- **Advertised Name:** `"Metrix Reader " + sn[10..13]` (e.g., `R000000B001234` → **`Metrix Reader 1234`**).
 - **Static BLE Passkey:** 6-digit integer formed from `sn[8..13]` (`SC + MITM + BOND`, `DisplayOnly`):
-  - Example: `R211123B001425` → chars `8..13` = **`001425`**.
+  - Example: `R000000B001234` → chars `8..13` = **`001234`**.
   - Emulator: `R211123B123456` → name **`Metrix Reader 3456`**, passkey **`123456`**.
 
 ### 3.3 Known Defects in `esp32_ble_ota-v1.0.6.bin`
 - **`D1` (`0x4200daa8`):** `ABF6` write length cast to `uint8_t` (`len & 0xFF`). Writes `>= 256` bytes silently corrupt the ESP32 OTA image. Our updater uses `128` B (`EspOtaChunk`) and asserts `<= 255` B.
 - **`D2` (`0x3fc99c20`):** Advertising packet declares a 2-byte UUID (`0xABF0`) while Bluedroid reads 16 bytes, broadcasting a shifting 128-bit UUID in the primary adv packet (`uuids=[]` in CoreBluetooth for primary service). Scan-filter by name prefix `"Metrix Reader"`, not service UUID.
 - **`D7` (`0x4200d780`):** On `ABF5 = 0x03`, `esp_ota_end()` validation failures are logged only over UART and the ESP32 still calls `esp_restart()`, returning to the previous healthy OTA slot if rollback is enabled.
-- **Dropped `0x03` (`EspOtaEnd`) on `ABF5` (`OSLOG [0x0e0470]`):** Because `ABF5` uses `Write-Without-Response`, writing `0x03` immediately after streaming `ABF6` can drop the control byte. Following the vendor iOS app (`[0x0e0470]` + `3.0`s timer at `0x0f0b88`), [sequencers.nim](file:///Users/eek/Development/metrix-firmware-updater/src/metrix/sequencers.nim) waits 3 s for disconnect after `0x03` and re-sends `0x03` up to 3 attempts.
+- **Dropped `0x03` (`EspOtaEnd`) on `ABF5` (`OSLOG [0x0e0470]`):** Because `ABF5` uses `Write-Without-Response`, writing `0x03` immediately after streaming `ABF6` can drop the control byte. Following the vendor iOS app (`[0x0e0470]` + `3.0`s timer at `0x0f0b88`), [sequencers.nim](../src/metrix/sequencers.nim) waits 3 s for disconnect after `0x03` and re-sends `0x03` up to 3 attempts.
 
 ### 3.4 Vendor iOS App (`app.ipa`) Mach-O & Legacy Stack (`Rev B 老栈`) Findings
 
@@ -210,5 +242,79 @@ If both application and bootloader fail to enumerate:
 
 Two complementary automated E2E suites verify the full update lifecycle, post-flash version/checksum verification, clinical cartridge test execution across all four shipped assay profiles (`1: COVID FLU`, `3: DEMO`, `6: COVID 510K`, `7: COVID`), and error/lock recovery without touching real hardware:
 
-1. **Nim Emulator E2E Suite ([test_e2e_emulator.nim](file:///Users/eek/Development/metrix-firmware-updater/tests/test_e2e_emulator.nim)):** Drives the production Nim `runConfig`, `runApp`, and `runEsp32Ota` sequencers against [fake_device.nim](file:///Users/eek/Development/metrix-firmware-updater/src/metrix/fake_device.nim) (`bleMode` and `v101Mode` USB-C), verifying byte-for-byte `chipSlot`, `assaySlot`, `activeSlot`, cleared Page 31 `bootFlagPage31`, `CMD17*`/`CMD10*`/`BLE01*` version readbacks, `CMD97*`/`CMD98*` station-lock behavior, corrupt-config `status = 7` handling, and post-update clinical cartridge completion (`status 4 -> 3 -> 2 -> 8 -> 4`). Run via `nimble test`.
-2. **ARM Cortex-M4F Real-Binary Unicorn Harness ([e2e_unicorn_harness.py](file:///Users/eek/Development/metrix-firmware-updater/scripts/e2e_unicorn_harness.py)):** Loads the actual `STM32_Application-v2.0.0-gen2.2-main.bin` binary into Unicorn Engine with erased flash slots, executes real `CMD01*`/`CMD02*`/`CMD03*` flash programming (`0x0801d458`, `0x0801d2c4`, `0x0801d5ec`, `0x0801d234`, `0x0801d7c8`) and `CMD04*` reset across both `flag=1` (BLE) and `flag=0` (USB-C), verifies `0x2A000`/`0x2FFFC` SHA-256 + staging copy, cold-boots `0x0801dfec`, verifies `MOD03*` `[0x200005b4]` gating, runs all four clinical profiles through `0x08011ecc` + `0x0801e160` + `0x0801e470`, tests `CMD97*` (`ACK03` on `MOD03*` + blocked test until `CMD98*`), and checks `status = 7 -> 4` recovery on invalid sensor slots. Runs standalone via `uv run --with unicorn python3 scripts/e2e_unicorn_harness.py` and automatically inside `nimble test` when local payloads are present.
+1. **Nim Emulator E2E Suite ([test_e2e_emulator.nim](../tests/test_e2e_emulator.nim)):** Drives the production Nim `runConfig`, `runApp`, and `runEsp32Ota` sequencers against [fake_device.nim](../src/metrix/fake_device.nim) (`bleMode` and `v101Mode` USB-C), verifying byte-for-byte `chipSlot`, `assaySlot`, `activeSlot`, cleared Page 31 `bootFlagPage31`, `CMD17*`/`CMD10*`/`BLE01*` version readbacks, `CMD97*`/`CMD98*` station-lock behavior, corrupt-config `status = 7` handling, and post-update clinical cartridge completion (`status 4 -> 3 -> 2 -> 8 -> 4`). Run via `nimble test`.
+2. **ARM Cortex-M4F Real-Binary Unicorn Harness ([e2e_unicorn_harness.py](../scripts/e2e_unicorn_harness.py)):** Loads the actual `STM32_Application-v2.0.0-gen2.2-main.bin` binary into Unicorn Engine with erased flash slots, executes real `CMD01*`/`CMD02*`/`CMD03*` flash programming (`0x0801d458`, `0x0801d2c4`, `0x0801d5ec`, `0x0801d234`, `0x0801d7c8`) and `CMD04*` reset across both `flag=1` (BLE) and `flag=0` (USB-C), verifies `0x2A000`/`0x2FFFC` SHA-256 + staging copy, cold-boots `0x0801dfec`, verifies `MOD03*` `[0x200005b4]` gating, runs all four clinical profiles un-stubbed through `0x08011ecc` + `0x0801e160` + `0x0801e790` + `0x0801507c` + `0x0801f378` + `0x0801c32c`, checks all PWM LED outcomes and sensor faults, tests `CMD97*` (`ACK03` on `MOD03*` + blocked test until `CMD98*`), and checks `status = 7 -> 4` recovery on invalid sensor slots. Runs standalone via `uv run --with unicorn python3 scripts/e2e_unicorn_harness.py` and automatically inside `nimble test` when local payloads are present.
+
+---
+
+## 6. Hardware 3-LED RGB PWM Timer Map (`0x0801A2C4` / `0x0801C32C`)
+
+Although the firmware binary includes an unused WS2812B bit-bang helper (`0x0801A204`, `PA5`), the reader faceplate's active status display is driven by **three hardware RGB PWM LEDs** updated by `LED_Update()` (`0x0801C32C` → `0x0801C0EC` → `0x0801A2C4`) using STM32 timer CCR registers (`0..1000` scale, with a `0.75` blue multiplier `0..750`):
+
+| LED Position | Role | Red CCR | Green CCR | Blue CCR (`×0.75`) |
+| --- | --- | --- | --- | --- |
+| **LED 0 (Left)** | IC / Negative indicator | `0x40013434` | `0x40000838` | `0x40000834` |
+| **LED 1 (Center)** | Standby / OTA pulse | `0x40015034` | `0x40000438` | `0x40000434` |
+| **LED 2 (Right)** | Positive target callouts | `0x40012C3C` | `0x40012C38` | `0x40012C34` (`0x40000C34`) |
+
+### Verified PWM Outputs by Reader Status & Clinical Bitmask (Unicorn Measured)
+- **`status = 2` (`TESTING`) / `3` (`SENSOR_LOADED`):** 3-LED trailing white chase wave (`[v, v, 0.75*v]` across LEDs `0 → 1 → 2`; brighter during `status = 2`).
+- **`status = 4` (`STANDBY`):** Center LED 1 steady dim white `[200, 200, 150]`; LED 0 & LED 2 off.
+- **`status = 6` (`TEST_FAILED`):** LED 0 & LED 2 blink Red `[1000, 0, 0]` (`25/50` tick duty).
+- **`status = 7` (`ERROR`):** LED 0 Red `[1000, 0, 0]` + LED 2 Magenta `[1000, 0, 750]` blink alternating on/off.
+- **`status = 9` (`OTA_UPDATING`):** Center LED 1 blinks Magenta `[1000, 0, 750]`.
+- **`status = 11` (`STATION_LOCKED`):** All 3 LEDs `[0, 0, 0]` (dark).
+- **`status = 8` (`TEST_FINISHED`), decoded via `_result_bitmask` (`0x2000607D`) & `ic_ch` (`0x20005C59`, normally `3`):**
+  - `0x08` (IC only, Negative) → LED 0 Green `[0, 1000, 0]`
+  - `0x09` (COVID+ + IC) → LED 2 Red `[1000, 0, 0]`
+  - `0x0A` (Flu A+ + IC) → LED 2 Blue `[0, 0, 750]`
+  - `0x0C` (Flu B+ + IC) → LED 2 Orange `[1000, 500, 0]`
+  - Multiple target bits set → LED 2 cycles active target colors every `25` ticks
+  - `0x00` (Invalid / No IC) → LED 0 & LED 2 Magenta `[1000, 0, 750]`
+
+---
+
+## 7. 3-Zone Thermal Controller & ADuCM355 Electrochemical Front-End
+
+- **3-Zone Heaters (SRAM floats):**
+  - Current temps: `0x20005B88` (Left), `0x20005B8C` (Right), `0x20005B90` (Top Lid)
+  - Targets: `0x20005BA0` (Left target), `0x20005BA4` (Right target), `0x20005BA8` (Top target)
+  - Thermal lock flag: `0x20005C22` (`!= 0` when zones reach target within stage tolerance)
+- **ADuCM355 Interface (`huart3`):**
+  - `0x080110F8` (`send355ScanCmd`), `0x08011264` (`wait355ScanDone`), `0x080112EC` (`read355ScanData`), `0x080114F4` (`clear355RxBuf`).
+  - **Fluidic Fill Detection (`method = 2`):** Reads 13 samples per channel; threshold `>= 0.05 uA` confirms fluidic fill (`stage1-FF`).
+  - **Square-Wave Voltammetry (`method = 1`):** Sweeps `-500 mV` to `+100 mV` in `5 mV` steps (`121` float samples per channel per scan). Peak currents `> 140 uA` flag out-of-range error (`_reader_status = 7`).
+
+---
+
+## 8. 4-Stage Assay Engine (`0x0801E790`), Peak Finder (`0x0801507C`), & `callResults` (`0x0801F378`)
+
+- **Standard 4-Stage Profile (`sid = 1, 6, 7`):**
+  1. `stage1-FF` (Fluidic Fill Detection)
+  2. `stage2-preheat` (`57.5°C`)
+  3. `stage3-prescan` (`57.5°C`)
+  4. `stage4-main` (`67.5°C` chamber, up to `52` periodic SWV scans stored in `0x200018D0` currents / `0x200038D0` timestamps / `0x200058D0` scan counts).
+- **1-Stage DEMO Profile (`sid = 3`, `bs3-2heater_1stage`):** Executes only `stage1-FF` (`ch_mask = 0x00`, 0 SWV scans); real `callResults` (`0x0801F378`) subsequently reports `"Ch 3 does not have enough measure data"` and finishes in `_reader_status = 6`.
+- **Result Calling (`hyperCT4` / `Early Drop Analysis`):** `0x0801507C` extracts each 121-point SWV peak current (`Pc`), `0x0801F378` computes `PR`, `CT`, and `SD` across each enabled channel (`0..3`), writes `_result_bitmask` (`0x2000607D`), and sets `_reader_status = 8`.
+
+---
+
+## 9. Web Updater Developer Mode & Live Emulator GUI
+
+Open [public/index.html](../public/index.html) (served over localhost/HTTP after compiling `nim js -d:release -o:public/app.js src/main.nim`) and toggle **Developer Mode**. With Developer Mode off, only the clean 3-step Firmware wizard is shown (no mode tabs). Whenever Developer Mode is on, top-level **Firmware** and **Emulator** tabs appear to switch between the full-width views:
+
+1. **Firmware tab (`#view-firmware`, works with real readers and the emulator):**
+   - Contains the 3-step update wizard, **Serial & Protocol Terminal Output**, and **Troubleshooting & Recovery**, plus the developer-only cards below it:
+   - **Connected Reader** — read-only identity/version report (`CMD17*`, falling back to `CMD10*`; `BLE01*` for ESP32 over Bluetooth). **Re-read Info** never writes flash or changes reader state.
+   - **Firmware Slots** — the four slot inputs (pre-filled and verified from the Step 1 `.ipa`), ESP32 BLE OTA toggle (default on, matching the iOS app; auto-skipped over USB-C), station-lock toggle (default off, matching the iOS app), and **Flash Selected Slots** (all three STM32 slots are required together).
+2. **Emulator tab (`#view-emulator`, shown in Developer Mode; controls enable when connected to **Connect Emulator**; never talks to a real reader):**
+   - Two-column full-page workspace with **Reader Simulation**, **Emulator Controls**, and **Live Telemetry** on the left, and **Run Tests** on the right:
+   - **Reader Simulation** — 2D reader housing with the three PWM-driven LEDs (`−` / `●` / `+`) and an animated cartridge that seats/ejects with the emulated sensor GPIO state.
+   - **Emulator Controls** — BLE vs. USB wire mode (`huart6` / `huart2`), `CMD98*` / `CMD97*`, cold reset.
+   - **Live Telemetry** — heater temperatures/targets and flash slot layout read from emulator SRAM/flash.
+   - **Run Tests** — cartridge profile, result presets, sensor-fault injection, channel calling table, and live SWV/kinetics plots.
+
+The emulator backend is the real `STM32_Application-v2.0.0-gen2.2-main.bin` running in Unicorn: start it with `uv run --with unicorn python3 scripts/e2e_unicorn_harness.py --serve --port 8676` (`transport_unicorn.nim` → `/api/state`, `/api/cmd`, `/api/cartridge`, `/api/reset`). STM32 UART output (`huart2` / `huart6`) from every command and cartridge run streams into **Serial & Protocol Terminal Output**.
+
+> [!NOTE]
+> The in-browser `FakeDevice` mock has been removed from the web UI. [fake_device.nim](../src/metrix/fake_device.nim) remains only as a fast protocol double for the Nim unit/E2E test suites (`nimble test`).

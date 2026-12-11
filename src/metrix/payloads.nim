@@ -118,11 +118,53 @@ proc isAllZeroOrFF(bytes: openArray[byte]): bool =
       return false
   return true
 
+proc readAsciiClean(bytes: openArray[byte]; off, maxLen: int): string =
+  if off < 0 or off >= bytes.len:
+    return ""
+  let limit = min(bytes.len, off + maxLen)
+  result = ""
+  for i in off ..< limit:
+    let b = bytes[i]
+    if b == 0'u8 or b == 0xFF'u8:
+      break
+    if b < 0x20'u8 or b > 0x7E'u8:
+      return ""
+    result.add(char(b))
+
+proc detectFileIdentity(bytes: openArray[byte]): string =
+  if bytes.len == Stm32AppSize:
+    return "an STM32 Application image (CMD03, 196,608 B)"
+  if bytes.len == Stm32ConfigSize:
+    if bytes[0] in 0x21'u8 .. 0x7E'u8 and bytes[0x40] in 1'u8 .. 16'u8:
+      return "an Assay Manager Config (CMD02, 32,768 B)"
+    if bytes[0] == 0'u8 and bytes[0x700] in 0x21'u8 .. 0x7E'u8:
+      return "a Chip Selection Config (CMD01, 32,768 B)"
+  if bytes.len >= 0x70 and bytes[0] == EspMagic and readU32LE(bytes, 0x20) == 0xABCD_5432'u32:
+    let proj = readAsciiClean(bytes, 0x50, 32)
+    return "an ESP32-S3 OTA image (" & (if proj.len > 0: proj else: "0xE9") & ", " & $bytes.len & " B)"
+  return ""
+
+proc expectedLabel(kind: PayloadKind): string =
+  case kind
+  of pkStm32App: "STM32 Application (CMD03, 196,608 B)"
+  of pkStm32Config: "STM32 Config (32,768 B)"
+  of pkStm32AssayConfig: "Assay Manager Config (CMD02, 32,768 B)"
+  of pkStm32ChipConfig: "Chip Selection Config (CMD01, 32,768 B)"
+  of pkEsp32App: "ESP32-S3 OTA image (ABF5/ABF6, starts with 0xE9)"
+
+proc raiseWrongSlotOrSize(kind: PayloadKind; bytes: openArray[byte]; fallback: string) =
+  let detected = detectFileIdentity(bytes)
+  if detected.len > 0:
+    raise newException(PayloadError,
+      "Wrong file selected: this looks like " & detected &
+      ", expected " & expectedLabel(kind))
+  raise newException(PayloadError, fallback)
+
 proc validatePayload*(kind: PayloadKind; bytes: seq[byte]): Payload =
   case kind
   of pkStm32App:
     if bytes.len != Stm32AppSize:
-      raise newException(PayloadError,
+      raiseWrongSlotOrSize(kind, bytes,
         "stm32-app must be exactly " & $Stm32AppSize & " bytes, got " & $bytes.len)
     if not isAllZeroOrFF(bytes):
       let sp = readU32LE(bytes, 0)
@@ -145,11 +187,11 @@ proc validatePayload*(kind: PayloadKind; bytes: seq[byte]): Payload =
             "stm32-app SHA-256 trailer mismatch at offset 0x" & toHex(uint32(clen), 5))
   of pkStm32Config:
     if bytes.len != Stm32ConfigSize:
-      raise newException(PayloadError,
+      raiseWrongSlotOrSize(kind, bytes,
         "stm32-config must be exactly " & $Stm32ConfigSize & " bytes, got " & $bytes.len)
   of pkStm32AssayConfig:
     if bytes.len != Stm32ConfigSize:
-      raise newException(PayloadError,
+      raiseWrongSlotOrSize(kind, bytes,
         "stm32-assay-config must be exactly " & $Stm32ConfigSize & " bytes, got " & $bytes.len)
     if (bytes[0] != 0'u8 or bytes[0x700] != 0'u8) and
        not (bytes[0] == 0xFF'u8 and bytes[0x700] == 0xFF'u8):
@@ -161,7 +203,7 @@ proc validatePayload*(kind: PayloadKind; bytes: seq[byte]): Payload =
           "Invalid Assay Manager Config structure (expected ASCII name at 0x00 and stage_cnt 1..16 at 0x40)")
   of pkStm32ChipConfig:
     if bytes.len != Stm32ConfigSize:
-      raise newException(PayloadError,
+      raiseWrongSlotOrSize(kind, bytes,
         "stm32-chip-config must be exactly " & $Stm32ConfigSize & " bytes, got " & $bytes.len)
     if (bytes[0] != 0'u8 or bytes[0x700] != 0'u8) and
        not (bytes[0] == 0xFF'u8 and bytes[0x700] == 0xFF'u8):
@@ -175,6 +217,64 @@ proc validatePayload*(kind: PayloadKind; bytes: seq[byte]): Payload =
     if bytes.len == 0:
       raise newException(PayloadError, "esp32-app is empty")
     if bytes[0] != EspMagic:
-      raise newException(PayloadError,
+      raiseWrongSlotOrSize(kind, bytes,
         "esp32-app first byte must be 0xE9, got 0x" & toHex(bytes[0], 2))
+    if bytes.len >= 4096 and not isAllZeroOrFF(bytes):
+      if not (bytes[1] in 1'u8 .. 16'u8):
+        raise newException(PayloadError,
+          "esp32-app invalid segment count " & $bytes[1] & " (expected 1..16)")
+      let descMagic = readU32LE(bytes, 0x20)
+      if descMagic != 0xABCD_5432'u32:
+        raise newException(PayloadError,
+          "esp32-app missing ESP-IDF esp_app_desc magic 0xABCD5432 at 0x20 (got 0x" & toHex(descMagic, 8) & ")")
   result = Payload(kind: kind, bytes: bytes, size: bytes.len)
+
+proc inspectPayload*(kind: PayloadKind; bytes: seq[byte]): string =
+  ## Validates structural integrity (version-agnostic) and returns a human-readable
+  ## verification summary naming the detected firmware/config contents.
+  discard validatePayload(kind, bytes)
+  case kind
+  of pkStm32App:
+    if isAllZeroOrFF(bytes):
+      return "OK: STM32 App (" & $bytes.len & " B | blank synthetic image)"
+    let sp = readU32LE(bytes, 0)
+    let resetVec = readU32LE(bytes, 4)
+    let codeLen = readU32LE(bytes, 0x2FFFC)
+    result = "OK: STM32 App (" & $bytes.len & " B | SP=0x" & toHex(sp, 8) &
+             " Reset=0x" & toHex(resetVec, 8) &
+             " | SHA-256 @ 0x" & toHex(codeLen, 5) & " verified)"
+  of pkStm32AssayConfig, pkStm32Config:
+    if kind == pkStm32Config and bytes[0] == 0'u8 and bytes[0x700] in 0x21'u8 .. 0x7E'u8:
+      return "OK: STM32 Chip Config (" & $bytes.len & " B)"
+    let ver = readAsciiClean(bytes, 0x0041, 32)
+    var items: seq[string] = @[]
+    for i in 0 ..< 16:
+      let off = i * 0x800
+      let nm = readAsciiClean(bytes, off, 48)
+      let sc = int(bytes[off + 0x40])
+      if nm.len > 0 and sc in 1 .. 16:
+        items.add(nm & " (" & $sc & " stg)")
+    let vTag = if ver.len > 0: ver else: "untagged"
+    result = "OK: Assay Config (" & $bytes.len & " B | ver=" & vTag &
+             " | " & $items.len & " assays: " & items.join(", ") & ")"
+  of pkStm32ChipConfig:
+    let ver = readAsciiClean(bytes, 0x0700, 32)
+    var items: seq[string] = @[]
+    for id in 1 .. 31:
+      let slotBase = id * 0x400
+      if bytes[slotBase] == 1'u8:
+        let nm = readAsciiClean(bytes, slotBase + 1, 48)
+        if nm.len > 0:
+          items.add("#" & $id & " " & nm)
+    let vTag = if ver.len > 0: ver else: "untagged"
+    result = "OK: Chip Config (" & $bytes.len & " B | ver=" & vTag &
+             " | " & $items.len & " sensor IDs: " & items.join(", ") & ")"
+  of pkEsp32App:
+    let segs = int(bytes[1])
+    if bytes.len >= 0x70 and readU32LE(bytes, 0x20) == 0xABCD_5432'u32:
+      let ver = readAsciiClean(bytes, 0x30, 32)
+      let proj = readAsciiClean(bytes, 0x50, 32)
+      result = "OK: ESP32-S3 OTA (" & $bytes.len & " B | 0xE9, " & $segs &
+               " segs | project=" & proj & ", ver=" & ver & ")"
+    else:
+      result = "OK: ESP32-S3 OTA (" & $bytes.len & " B | 0xE9, " & $segs & " segs)"
