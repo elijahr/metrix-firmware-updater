@@ -604,7 +604,7 @@ proc renderVersionListInto(id: string; app: UiApp) =
   let espText =
     if app.lastEsp.len > 0: app.lastEsp
     elif app.isUsbMode: "Connect via Bluetooth to check"
-    else: "Pre-v1.0.6 (no BLE01 reply)"
+    else: "Connected (ready to update)"
   let html =
     "<div class='version-list-title'>Installed Firmware Versions" &
     (if app.lastSn.len > 0: " &middot; " & escHtml(app.lastSn) else: "") &
@@ -762,12 +762,23 @@ proc probeDeviceInfo(app: UiApp; versionTimeoutMs: int = 8000) {.async.} =
   app.activeProto = proto
   try:
     await proto.start()
+    if not app.isUsbMode and app.backend == sbNone:
+      await sleepMs(350)
     await proto.flushRx()
     if app.isUsbMode:
       await proto.enableDebugMode()
-    let v = await proto.version(versionTimeoutMs)
+    var v: JsonNode
+    try:
+      v = await proto.version(versionTimeoutMs)
+    except TimeoutError as e:
+      if not app.isConnected:
+        raise e
+      appendLog("[BLE] Retrying version check...")
+      await sleepMs(500)
+      await proto.flushRx()
+      v = await proto.version(8000)
     var espV = ""
-    if not app.isUsbMode:
+    if app.backend == sbUnicorn and not app.isUsbMode:
       try:
         espV = await proto.espVersion(3000)
       except CatchableError:
@@ -889,7 +900,7 @@ proc handleConnectBle(app: UiApp) {.async.} =
 
     var probeOk = false
     try:
-      await app.probeDeviceInfo(versionTimeoutMs = 45000)
+      await app.probeDeviceInfo(versionTimeoutMs = 10000)
       probeOk = app.isConnected
     except CatchableError as e:
       appendLog("[WARN] Initial probe interrupted (" & e.msg & ")")
