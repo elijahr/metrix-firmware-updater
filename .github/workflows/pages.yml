@@ -36,7 +36,9 @@ jobs:
       image: espressif/idf:release-v5.3
     steps:
       - uses: actions/checkout@v4
-      - run: |
+      - shell: bash
+        run: |
+          source "${IDF_PATH:-/opt/esp/idf}/export.sh"
           cd emulator/firmware
           idf.py set-target esp32s3
           idf.py build
