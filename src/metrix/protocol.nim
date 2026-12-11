@@ -154,7 +154,21 @@ proc parseVersionReport*(raw: string): JsonNode =
       of "PCBA - SN": result["pcba_sn"] = %v
       of "Firmware Part Number": result["firmware_part_number"] = %v
       of "Device Name": result["device_name"] = %v
+      of "FCC": result["fcc"] = %v
       else: discard
+
+proc isGen2ReaderReport*(v: JsonNode): bool =
+  ## True when CMD17* / CMD10* metadata identifies a Metrix Reader Gen 2.
+  if v.kind != JObject: return false
+  let sn = v{"reader_sn"}.getStr("").toUpperAscii()
+  let fcc = v{"fcc"}.getStr("").toUpperAscii()
+  let dev = v{"device_name"}.getStr("").toLowerAscii()
+  let mcu = v{"mcu_firmware_version"}.getStr("")
+  let s355 = v{"aducm355_version"}.getStr("")
+  if sn.startsWith("R2"): return true
+  if fcc.contains("ESPS3"): return true
+  if dev.contains("metrix reader") and (s355.len > 0 or mcu.len > 0): return true
+  false
 
 proc version*(p: Stm32Protocol; timeoutMs = 15000): Future[JsonNode] {.async.} =
   p.clearBuffer()

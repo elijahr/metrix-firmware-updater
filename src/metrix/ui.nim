@@ -48,10 +48,19 @@ type
     backend: SimBackend
     isConnected: bool
     isUsbMode: bool
+    isConnecting: bool
+    isUpdating: bool
+    hasUpdateResult: bool
+    gen2Verified: bool
     devMode: bool
     activeView: string
     wizStep: int
     connectedVersion: string
+    lastSn: string
+    lastMcu: string
+    lastChip: string
+    lastAssay: string
+    lastEsp: string
     synthLoaded: bool
     synthApp: seq[byte]
     synthAssay: seq[byte]
@@ -573,18 +582,69 @@ proc hasCompleteStm32Bundle(app: UiApp): bool =
     app.synthAssay.len == Stm32ConfigSize and
     app.synthApp.len == Stm32AppSize
 
+proc escHtml(s: string): string =
+  result = newStringOfCap(s.len)
+  for ch in s:
+    case ch
+    of '&': result.add("&amp;")
+    of '<': result.add("&lt;")
+    of '>': result.add("&gt;")
+    of '"': result.add("&quot;")
+    of '\'': result.add("&#39;")
+    else: result.add(ch)
+
+proc renderVersionListInto(id: string; app: UiApp) =
+  let el = byId(id)
+  if el == nil: return
+  if app.lastMcu.len == 0:
+    jsSetHidden(el, true)
+    jsSetHtml(el, "".cstring)
+    return
+  let espText =
+    if app.lastEsp.len > 0: app.lastEsp
+    elif app.isUsbMode: "Connect via Bluetooth to check"
+    else: "Unavailable"
+  let html =
+    "<div class='version-list-title'>Installed Firmware Versions" &
+    (if app.lastSn.len > 0: " &middot; " & escHtml(app.lastSn) else: "") &
+    "</div>" &
+    "<div class='version-row'><span>Main Firmware (MCU)</span><span class='version-val'>" & escHtml(app.lastMcu) & "</span></div>" &
+    "<div class='version-row'><span>Test Types (Chip Config)</span><span class='version-val'>" & escHtml(app.lastChip) & "</span></div>" &
+    "<div class='version-row'><span>Test Procedures (Assay Manager)</span><span class='version-val'>" & escHtml(app.lastAssay) & "</span></div>" &
+    "<div class='version-row'><span>Bluetooth Radio (ESP32)</span><span class='version-val'>" & escHtml(espText) & "</span></div>"
+  jsSetHtml(el, html.cstring)
+  jsSetHidden(el, false)
+
+proc renderVersionLists(app: UiApp) =
+  renderVersionListInto("reader-versions-step2", app)
+  renderVersionListInto("reader-versions-step3", app)
+
+proc setConnectButtonsDisabled(dis: bool) =
+  for id in ["btn-connect", "btn-connect-usb", "btn-connect-unicorn", "btn-connect-unicorn-emu"]:
+    jsSetDisabled(byId(id), dis)
+
 proc maxUnlockedStep(app: UiApp): int =
+  if app.isUpdating or app.hasUpdateResult:
+    return 3
   if not app.hasCompleteStm32Bundle():
     return 1
-  if not app.isConnected:
+  if not app.isConnected or app.isConnecting or app.lastMcu.len == 0:
     return 2
   return 3
 
+proc syncDisclaimerGate(app: UiApp) =
+  let agreed = jsIsChecked(byId("chk-agree-disclaimer"))
+  let canFlash = agreed and app.isConnected and not app.isUpdating
+  jsSetDisabled(byId("btn-flash"), not canFlash)
+  jsSetDisabled(byId("btn-flash-dev"), not canFlash)
+
 proc showWizardStep(app: UiApp; step: int) =
   let step1Ready = app.hasCompleteStm32Bundle()
-  let step2Ready = step1Ready and app.isConnected
+  let step2Ready = step1Ready and app.isConnected and not app.isConnecting and app.lastMcu.len > 0
   let maxStep = app.maxUnlockedStep()
-  let s = clamp(step, 1, maxStep)
+  let s =
+    if app.isUpdating or app.hasUpdateResult: clamp(step, 1, 3)
+    else: clamp(step, 1, maxStep)
   app.wizStep = s
   for i in 1 .. 3:
     jsSetHidden(byId("wiz-step-" & $i), i != s)
@@ -592,14 +652,18 @@ proc showWizardStep(app: UiApp; step: int) =
     jsSetClass(tab, "active", i == s)
     jsSetAttr(tab, "aria-current".cstring, (if i == s: "step" else: "").cstring)
 
-  jsSetDisabled(byId("tab-step-1"), false)
-  jsSetDisabled(byId("tab-step-2"), not step1Ready)
-  jsSetDisabled(byId("tab-step-3"), not step2Ready)
+  jsSetDisabled(byId("tab-step-1"), app.isUpdating)
+  jsSetDisabled(byId("tab-step-2"), app.isUpdating or not step1Ready)
+  jsSetDisabled(byId("tab-step-3"), not (step2Ready or app.isUpdating or app.hasUpdateResult))
   jsSetDisabled(byId("btn-step1-next"), not step1Ready)
   jsSetDisabled(byId("btn-step2-next"), not step2Ready)
 
+  if s == 2 and not app.isConnecting:
+    setConnectButtonsDisabled(false)
+
   jsSetClass(byId("tab-step-1"), "done", step1Ready)
   jsSetClass(byId("tab-step-2"), "done", app.isConnected)
+  app.syncDisclaimerGate()
 
   if s == 3:
     var parts: seq[string] = @[]
@@ -617,6 +681,8 @@ proc showWizardStep(app: UiApp; step: int) =
           "Bluetooth (STM32 slots)"
       let verTxt = if app.connectedVersion.len > 0: ", currently " & app.connectedVersion else: ""
       parts.add("Reader: connected via " & modeTxt & verTxt)
+    elif app.hasUpdateResult:
+      parts.add("Reader: disconnected after update (click Check Current Version to reconnect)")
     else:
       parts.add("Reader: not connected (go to Step 2)")
     setText("wiz-ready-summary", parts.join(" · "))
@@ -625,7 +691,7 @@ proc bindTabClick(app: UiApp; stepNum: int) =
   let tab = byId("tab-step-" & $stepNum)
   if tab != nil:
     tab.addEventListener("click".cstring, proc(ev: Event) =
-      if stepNum <= app.maxUnlockedStep():
+      if stepNum <= app.maxUnlockedStep() and not app.isUpdating:
         app.showWizardStep(stepNum))
 
 proc updateOptionWarnings() =
@@ -638,11 +704,6 @@ proc updateOptionWarnings() =
   let warnRelock = byId("warn-relock")
   if chkRelock != nil and warnRelock != nil:
     jsSetDisplay(warnRelock, (if jsIsChecked(chkRelock): "block" else: "none").cstring)
-
-proc syncDisclaimerGate() =
-  let agreed = jsIsChecked(byId("chk-agree-disclaimer"))
-  jsSetDisabled(byId("btn-flash"), not agreed)
-  jsSetDisabled(byId("btn-flash-dev"), not agreed)
 
 proc setDevMode(app: UiApp; on: bool) =
   app.devMode = on
@@ -662,6 +723,24 @@ proc attachDisconnectHandler(app: UiApp) =
     cap.isConnected = false
     cap.backend = sbNone
     setText("conn-status", "Disconnected")
+    cap.syncDisclaimerGate()
+    if cap.isUpdating:
+      appendLog(if cap.isUsbMode: "[USB] Disconnected (rebooting during update...)" else: "[BLE] Disconnected (rebooting during update...)")
+      return
+    if cap.hasUpdateResult and cap.wizStep == 3:
+      setStatusLine("device-info",
+        if cap.isUsbMode: "USB-C disconnected — reconnect to continue."
+        else: "Bluetooth disconnected — click Check Current Version or return to Step 2 to reconnect.", "err")
+      cap.showWizardStep(3)
+      renderTelemetry(cap)
+      appendLog(if cap.isUsbMode: "[USB] Disconnected" else: "[BLE] Disconnected")
+      return
+    cap.lastMcu = ""
+    cap.lastChip = ""
+    cap.lastAssay = ""
+    cap.lastEsp = ""
+    cap.gen2Verified = false
+    cap.renderVersionLists()
     setReaderInfo("—", "—", "—", "—", "—", "—", "—")
     setStatusLine("post-update-version", "", "")
     setStatusLine("emu-connect-status", "", "")
@@ -694,6 +773,13 @@ proc probeDeviceInfo(app: UiApp; versionTimeoutMs: int = 8000) {.async.} =
   let chip = v{"chip_config_version"}.getStr("?")
   let assay = v{"assay_manager_version"}.getStr("?")
   app.connectedVersion = mcu
+  app.lastSn = sn
+  app.lastMcu = mcu
+  app.lastChip = chip
+  app.lastAssay = assay
+  app.lastEsp = espV
+  app.gen2Verified = (app.backend == sbUnicorn) or isGen2ReaderReport(v)
+  app.renderVersionLists()
 
   let connLabel =
     if app.backend == sbUnicorn: "Emulator (" & (if app.isUsbMode: "USB huart2" else: "BLE huart6") & ")"
@@ -709,21 +795,23 @@ proc probeDeviceInfo(app: UiApp; versionTimeoutMs: int = 8000) {.async.} =
   appendLog("[INFO] " & techSummary)
 
   let friendly =
-    if app.devMode:
+    if not app.gen2Verified:
+      "Device did not identify as a Metrix Reader Gen 2 (reported SN: " & sn & "). Updates are blocked for safety."
+    elif app.devMode:
       techSummary
     else:
       let note =
         if mcu == "v2.0.0" and chip == "v2.0.0-gen2.2" and assay == "v2.0.0-gen2.2":
-          "Already up to date!"
+          "All STM32 slots match v2.0.0; you can still re-install or flash another version"
         else:
-          "Ready to update to v2.0.0"
-      "Connected to reader " & sn & " — current firmware: " & mcu & " (" & note & ")"
-  setStatusLine("device-info", friendly, "ok")
+          "Ready to update"
+      "Connected to Metrix Reader Gen 2 (" & sn & ") — " & note
+  setStatusLine("device-info", friendly, if app.gen2Verified: "ok" else: "err")
   var postSummary = "Device reports: Reader " & sn & " — MCU: " & mcu &
                     " · Chip: " & chip & " · Assay: " & assay
   if espV.len > 0:
     postSummary.add(" · BLE: " & espV)
-  setStatusLine("post-update-version", postSummary, "ok")
+  setStatusLine("post-update-version", postSummary, if app.gen2Verified: "ok" else: "err")
   showWizardStep(app, app.wizStep)
   renderTelemetry(app)
 
@@ -732,28 +820,41 @@ proc handleProbe(app: UiApp) {.async.} =
   let btn = byId("btn-probe")
   jsSetDisabled(btn, true)
   try:
+    if not app.isConnected and app.active != nil and not app.isUsbMode and app.backend == sbNone:
+      appendLog("[BLE] Reconnecting to reader for version check...")
+      setStatusLine("post-update-version", "Reconnecting over Bluetooth to check versions...", "")
+      await app.active.connect()
+      app.isConnected = true
+      app.attachDisconnectHandler()
+      let nm = app.ble.deviceName()
+      setText("conn-status", "BLE: " & (if nm.len > 0: nm else: "Metrix Reader"))
     await app.probeDeviceInfo()
   except CatchableError as e:
     setText("run-error", "[ProbeError] " & e.msg)
     appendLog("[ERROR:Probe] " & e.msg)
   finally:
     jsSetDisabled(btn, false)
-
-proc setConnectButtonsDisabled(dis: bool) =
-  for id in ["btn-connect", "btn-connect-usb", "btn-connect-unicorn", "btn-connect-unicorn-emu"]:
-    jsSetDisabled(byId(id), dis)
+    app.syncDisclaimerGate()
 
 proc disconnectActiveIfNeeded(app: UiApp) {.async.} =
   if app.isConnected and app.active != nil:
     await app.active.disconnect()
     app.isConnected = false
     app.backend = sbNone
+    app.lastMcu = ""
+    app.lastChip = ""
+    app.lastAssay = ""
+    app.lastEsp = ""
+    app.gen2Verified = false
+    app.renderVersionLists()
     setStatusLine("emu-connect-status", "", "")
     app.updateEmulatorGroup()
 
 proc handleConnectBle(app: UiApp) {.async.} =
   setText("run-error", "")
   setText("device-info", "")
+  app.hasUpdateResult = false
+  app.isConnecting = true
   setConnectButtonsDisabled(true)
   try:
     await disconnectActiveIfNeeded(app)
@@ -771,12 +872,11 @@ proc handleConnectBle(app: UiApp) {.async.} =
       app.attachDisconnectHandler()
       setText("conn-status", "BLE: " & dispName)
       setStatusLine("device-info", infoMsg, infoKind)
-      showWizardStep(app, app.wizStep)
 
     await app.ble.connect()
     let wr = app.ble.supportsWriteResponse(Abf1)
     markBleConnected(
-      "Connected — waiting for reader (if asked for a Bluetooth PIN, enter the last 6 digits of the serial number)...",
+      "Connected — checking reader versions (if asked for a Bluetooth PIN, enter the last 6 digits of the serial number)...",
       "")
     appendLog("[BLE] Connected to " & dispName & " (ABF1 withResponse=" & $wr & ")")
 
@@ -794,30 +894,35 @@ proc handleConnectBle(app: UiApp) {.async.} =
         await sleepMs(1500)
         try:
           await app.ble.connect()
-          markBleConnected("Connected via Bluetooth (" & dispName & ")", "ok")
+          markBleConnected("Reconnected — reading current firmware versions...", "")
           await app.probeDeviceInfo(versionTimeoutMs = 20000)
-          if app.isConnected:
+          if app.isConnected and app.lastMcu.len > 0:
             probeOk = true
             break
         except CatchableError as e:
           appendLog("[WARN] Reconnect attempt " & $attempt & "/2 failed (" & e.msg & ")")
 
-    if not app.isConnected:
+    if not app.isConnected or app.lastMcu.len == 0:
       raise newException(TransportError,
-        "Bluetooth disconnected after pairing — click Connect with Bluetooth again (it is now paired and should connect immediately).")
+        "Bluetooth disconnected after pairing — click Connect with Bluetooth again (or tap the reset pinhole once if it won't reconnect).")
   except CatchableError as e:
     app.isConnected = false
+    app.lastMcu = ""
+    app.renderVersionLists()
     setText("conn-status", "Disconnected")
     setStatusLine("device-info", e.msg, "err")
-    showWizardStep(app, app.wizStep)
     setText("run-error", "[Error] " & e.msg)
     appendLog("[ERROR] " & e.msg)
   finally:
+    app.isConnecting = false
     setConnectButtonsDisabled(false)
+    showWizardStep(app, app.wizStep)
 
 proc handleConnectUsb(app: UiApp) {.async.} =
   setText("run-error", "")
   setText("device-info", "")
+  app.hasUpdateResult = false
+  app.isConnecting = true
   setConnectButtonsDisabled(true)
   try:
     await disconnectActiveIfNeeded(app)
@@ -833,26 +938,28 @@ proc handleConnectUsb(app: UiApp) {.async.} =
     app.attachDisconnectHandler()
     let label = app.usb.deviceName()
     setText("conn-status", "USB-C: " & label & " @ " & $app.usb.baudRate & " baud")
-    setStatusLine("device-info", "Connected via USB-C (" & label & ")", "ok")
-    showWizardStep(app, app.wizStep)
+    setStatusLine("device-info", "Connected via USB-C (" & label & ") — reading current firmware versions...", "")
     appendLog("[USB] Connected to " & label & " at " & $app.usb.baudRate & " 8N1")
-    try:
-      await app.probeDeviceInfo()
-    except CatchableError as e:
-      appendLog("[WARN] Auto-probe skipped: " & e.msg)
+    await app.probeDeviceInfo()
   except CatchableError as e:
     app.isConnected = false
+    app.lastMcu = ""
+    app.renderVersionLists()
     setText("conn-status", "Disconnected")
     setStatusLine("device-info", e.msg, "err")
     setText("run-error", "[Error] " & e.msg)
     appendLog("[ERROR] " & e.msg)
   finally:
+    app.isConnecting = false
     setConnectButtonsDisabled(false)
+    showWizardStep(app, app.wizStep)
 
 proc handleConnectUnicorn(app: UiApp) {.async.} =
   setText("run-error", "")
   setText("device-info", "")
   setStatusLine("emu-connect-status", "Connecting to emulator...", "")
+  app.hasUpdateResult = false
+  app.isConnecting = true
   setConnectButtonsDisabled(true)
   try:
     await disconnectActiveIfNeeded(app)
@@ -872,22 +979,21 @@ proc handleConnectUnicorn(app: UiApp) {.async.} =
     setText("conn-status", "Emulator (" & (if app.unicorn.bleMode: "BLE huart6" else: "USB huart2") & ")")
     appendLog("[UNICORN] Connected to live STM32F4 ARM Cortex-M4F emulator.")
     renderTelemetry(app)
-    showWizardStep(app, app.wizStep)
-    try:
-      await app.probeDeviceInfo()
-    except CatchableError as e:
-      appendLog("[WARN] Auto-probe skipped: " & e.msg)
+    await app.probeDeviceInfo()
   except CatchableError as e:
     app.isConnected = false
     app.backend = sbNone
+    app.lastMcu = ""
+    app.renderVersionLists()
     setText("conn-status", "Disconnected")
     setStatusLine("device-info", e.msg, "err")
     setStatusLine("emu-connect-status", e.msg, "err")
     setText("run-error", "[EmulatorError] " & e.msg)
-    showWizardStep(app, app.wizStep)
     appendLog("[ERROR:Emulator] " & e.msg)
   finally:
+    app.isConnecting = false
     setConnectButtonsDisabled(false)
+    showWizardStep(app, app.wizStep)
 
 proc verifyEsp32AfterReboot(t: Transport; graceMs: int) {.async.} =
   appendLog("[ESP32] Waiting reboot grace (" & $graceMs & " ms) before reconnect...")
@@ -914,14 +1020,18 @@ proc handleFlash(app: UiApp) {.async.} =
   setText("run-error", "")
   setStatusLine("post-update-version", "", "")
   jsSetDisplay(byId("wiz-powercycle-tip"), "none".cstring)
-  let flashBtn = byId("btn-flash")
-  let devFlashBtn = byId("btn-flash-dev")
-  jsSetDisabled(flashBtn, true)
-  jsSetDisabled(devFlashBtn, true)
+  app.isUpdating = true
+  app.hasUpdateResult = false
+  app.showWizardStep(app.wizStep)
   try:
     if not jsIsChecked(byId("chk-agree-disclaimer")):
       raise newException(UpdaterError,
         "You must read and agree to the disclaimer before starting a firmware update.")
+    if not app.isConnected or app.active == nil:
+      raise newException(TransportError, "Reader not connected. Please connect your reader in Step 2 first.")
+    if not app.gen2Verified and app.backend != sbUnicorn:
+      raise newException(UpdaterError,
+        "Connected device did not identify as a Metrix Reader Gen 2. This updater only supports Gen 2 readers.")
     let appPayload = await app.validateInputOrSynth("file-app", pkStm32App, app.synthApp)
     let assay = await app.validateInputOrSynth("file-assay", pkStm32AssayConfig, app.synthAssay)
     let chip = await app.validateInputOrSynth("file-chip", pkStm32ChipConfig, app.synthChip)
@@ -946,9 +1056,6 @@ proc handleFlash(app: UiApp) {.async.} =
         if not esp.present:
           raise newException(PayloadError, "ESP32 BLE OTA is enabled, but no valid ESP32 .bin image is loaded.")
         includeEsp = true
-
-    if not app.isConnected or app.active == nil:
-      raise newException(TransportError, "Reader not connected. Please connect your reader in Step 2 first.")
 
     let relock = if app.devMode: jsIsChecked(byId("chk-relock")) else: false
     let proto = newStm32Protocol(app.active, initSppCodec())
@@ -1026,10 +1133,18 @@ proc handleFlash(app: UiApp) {.async.} =
       let grace = if app.backend == sbNone: DefaultRebootGraceMs else: 80
       await verifyEsp32AfterReboot(app.active, grace)
       app.isConnected = true
+      app.attachDisconnectHandler()
+      if app.backend == sbNone and not app.isUsbMode:
+        let nm = app.ble.deviceName()
+        setText("conn-status", "BLE: " & (if nm.len > 0: nm else: "Metrix Reader"))
 
     appendLog("[DONE] All selected updates finished cleanly.")
     if not needsPowerCycle:
       try:
+        if not app.isConnected and app.active != nil and not app.isUsbMode and app.backend == sbNone:
+          await app.active.connect()
+          app.isConnected = true
+          app.attachDisconnectHandler()
         await app.probeDeviceInfo()
       except CatchableError as e:
         appendLog("[WARN] Post-update version read-back skipped: " & e.msg)
@@ -1069,10 +1184,14 @@ proc handleFlash(app: UiApp) {.async.} =
     setText("run-error", "[Error] " & e.msg & " Unplug power for 5 seconds, reconnect with a USB-C data cable, and retry.")
     appendLog("[ERROR] " & e.msg)
   finally:
-    if app.active != nil:
+    app.isUpdating = false
+    app.hasUpdateResult = true
+    if app.active != nil and app.isConnected:
       app.attachDisconnectHandler()
+    setConnectButtonsDisabled(false)
     renderTelemetry(app)
-    syncDisclaimerGate()
+    app.showWizardStep(app.wizStep)
+    app.syncDisclaimerGate()
 
 proc readCartConfig(): tuple[sid: int, posSet: set[0..3], posArr: seq[int],
                              ffdOk, htrOk, peakOk, aduOk, remAfter: bool] =
@@ -1499,8 +1618,8 @@ proc startUi*(t: WebBleTransport) =
       updateOptionWarnings())
   if byId("chk-agree-disclaimer") != nil:
     byId("chk-agree-disclaimer").addEventListener("change".cstring, proc(ev: Event) =
-      syncDisclaimerGate())
-  syncDisclaimerGate()
+      app.syncDisclaimerGate())
+  app.syncDisclaimerGate()
   if byId("sim-cartridge") != nil:
     byId("sim-cartridge").addEventListener("change".cstring, proc(ev: Event) =
       app.updateCartridgeVisual())

@@ -205,7 +205,7 @@ Although FairPlay (`LC_ENCRYPTION_INFO_64`) encrypts file offsets `0x004000..0x0
 
 ## 4. Failure Assessment & Recovery Playbook
 
-Because the STM32 separates **bootloader**, **staging slot**, **active slot**, and **configuration slots** across isolated internal Flash pages, nearly all field failure scenarios are recoverable without opening the enclosure:
+Because the STM32 separates **bootloader**, **staging slot**, **active slot**, and **configuration slots** across isolated internal Flash pages, nearly all field failure scenarios are recoverable without opening the enclosure. The Gen 2 housing also exposes a **hardware reset pinhole directly adjacent to the USB-C port**: tapping it once while powered resets the reader and triggers immediate BLE advertising (`"Metrix Reader XXXX"`).
 
 ### Scenario A: Interrupted STM32 Application Update (`CMD03`)
 - **What happens:** Cable unplugged or BLE drops before `196,608` bytes finish.

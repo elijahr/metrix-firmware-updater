@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Metrix Reader Gen 2 Firmware Updater</title>
+  <title>Metrix Reader Gen 2 Firmware Updater (Gen 2 Only)</title>
   <style>
     :root {
       color-scheme: light dark;
@@ -356,6 +356,33 @@
     .status-line.ok { background: var(--ok-bg); color: var(--ok); }
     .status-line.err { background: var(--err-bg); color: var(--err); }
     .status-line:empty { display: none; }
+    .version-list {
+      margin: 12px 0;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface);
+      padding: 10px 14px;
+      font-size: 0.92rem;
+    }
+    .version-list[hidden] { display: none; }
+    .version-list-title {
+      font-size: 0.8rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .version-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      padding: 4px 0;
+      border-top: 1px dashed var(--border);
+    }
+    .version-row:first-of-type { border-top: none; }
+    .version-val { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 600; }
 
     .pill {
       display: inline-block;
@@ -655,7 +682,10 @@
 <body>
   <div class="app-shell">
     <header class="topbar">
-      <h1>Metrix Reader Updater</h1>
+      <div>
+        <h1>Metrix Reader Gen 2 Firmware Updater</h1>
+        <div class="hint" style="margin-top:2px;">For <strong>Metrix Reader Gen 2 only</strong> (serial starting with <code>R2</code>, <code>FCC: 2AC7Z-ESPS3WROOM1</code> on the bottom label).</div>
+      </div>
       <button id="btn-toggle-dev" type="button" class="dev-toggle" aria-pressed="false">Developer Mode: Off</button>
     </header>
 
@@ -721,8 +751,8 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
 
       <!-- STEP 2: CONNECT READER -->
       <section id="wiz-step-2" class="wizard-panel" aria-labelledby="tab-step-2" hidden>
-        <h2>Connect your Metrix Reader</h2>
-        <p class="lead">Remove any test cartridge from the reader first, then choose how to connect.</p>
+        <h2>Connect your Metrix Reader Gen 2</h2>
+        <p class="lead">Check the bottom label for <strong>Generation 2</strong> (<code>FCC: 2AC7Z-ESPS3WROOM1</code> / serial starting with <code>R2</code>) and remove any test cartridge first, then choose how to connect.</p>
 
         <div class="actions">
           <button id="btn-connect-usb" type="button" class="primary">Connect with USB-C Cable (Recommended)</button>
@@ -732,13 +762,14 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
 
         <p class="hint">
           <strong>USB-C (Windows/Mac/Linux/Chromebook):</strong> Plug in your reader with a data USB-C cable and choose <em>USB Serial / CH340</em>.<br>
-          <strong>Bluetooth:</strong> If asked for a pairing PIN, enter the <strong>last 6 digits</strong> of the serial number printed on the bottom of your reader. If Bluetooth keeps scanning without finding your reader, open your computer or phone&rsquo;s <strong>Bluetooth settings</strong>, <strong>Forget / Remove</strong> <code>Metrix Reader</code> if it is already paired, then unplug the reader&rsquo;s power for 5 seconds and plug it back in.
+          <strong>Bluetooth:</strong> If asked for a pairing PIN, enter the <strong>last 6 digits</strong> of the serial number printed on the bottom of your reader. If Bluetooth keeps scanning without finding your reader: (1) gently tap the <strong>small reset pinhole next to the USB-C port</strong> once with a paperclip or SIM tool while plugged in&mdash;it will usually appear right away; (2) if it still does not appear, open your computer or phone&rsquo;s <strong>Bluetooth settings</strong>, <strong>Forget / Remove</strong> <code>Metrix Reader</code> if already paired, and tap the reset pinhole again.
         </p>
 
         <div class="row" style="margin-top:16px;">
           <span id="conn-status" class="pill" aria-live="polite">Disconnected</span>
         </div>
         <div id="device-info" class="status-line" aria-live="polite"></div>
+        <div id="reader-versions-step2" class="version-list" hidden aria-live="polite"></div>
 
         <div class="wiz-nav">
           <button id="btn-step2-back" type="button" class="ghost">&larr; Back</button>
@@ -776,6 +807,7 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
           <div id="wiz-progress-text" class="progress-text" aria-live="polite"></div>
         </div>
         <div id="post-update-version" class="status-line" aria-live="polite"></div>
+        <div id="reader-versions-step3" class="version-list" hidden aria-live="polite"></div>
 
         <div id="wiz-powercycle-tip" class="notice warn" style="display:none;" role="status">
           <strong>One quick step if your reader didn't restart on its own:</strong>
@@ -811,7 +843,7 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
           </p>
           <p>
             <strong>Bluetooth pairing asks for a PIN:</strong>
-            Enter the <strong>last 6 digits</strong> of the serial number printed on the bottom label of your reader (for example, <code>R000000B001234</code> uses <code>001234</code>). If Windows/Mac cached an old failed pairing, remove/forget <code>Metrix Reader</code> in OS Bluetooth settings and reconnect.
+            Enter the <strong>last 6 digits</strong> of the serial number printed on the bottom label of your reader (for example, <code>R200000B001234</code> uses <code>001234</code>). If Bluetooth keeps scanning without finding the reader, tap the small reset pinhole next to the USB-C port once while plugged in; if needed, also remove/forget <code>Metrix Reader</code> in OS Bluetooth settings and tap the pinhole again.
           </p>
           <p>
             <strong>Brave says &ldquo;Web Bluetooth API globally disabled&rdquo;:</strong>
@@ -823,7 +855,7 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
           </p>
           <p style="margin-bottom:0;">
             <strong>How to reset the reader:</strong>
-            The Metrix Reader has no physical reset button or pinhole. To reset it, remove any cartridge, unplug the USB-C power cable for 5&ndash;10 seconds, plug it back in, and wait for the center light to turn steady white. If a firmware update failed, retry over a USB-C data cable.
+            To reset a Metrix Reader Gen 2 (with no test cartridge inserted), gently tap the <strong>small reset pinhole right next to the USB-C port</strong> once with a paperclip or SIM tool while plugged in, or unplug USB-C power for 5&ndash;10 seconds and plug it back in. Wait for the center light to turn steady white. If a firmware update failed, retry over a USB-C data cable.
           </p>
         </div>
       </details>

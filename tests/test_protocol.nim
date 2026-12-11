@@ -122,3 +122,10 @@ suite "Stm32Protocol":
     check v["assay_manager_version"].getStr == "v2.0.0-gen2.2"
     check "CMD17*" in sent
     check "CMD10*" notin sent
+  test "isGen2ReaderReport identifies Gen 2 hardware and rejects non-Gen-2 payloads":
+    check isGen2ReaderReport(%*{"reader_sn": "R000000B001234", "mcu_firmware_version": "v2.0.0"}) == false
+    check isGen2ReaderReport(%*{"reader_sn": "R200000B001234", "mcu_firmware_version": "v1.0.1"}) == true
+    check isGen2ReaderReport(%*{"fcc": "2AC7Z-ESPS3WROOM1"}) == true
+    check isGen2ReaderReport(%*{"device_name": "Metrix Reader", "aducm355_version": "2.2.0"}) == true
+    check isGen2ReaderReport(%*{"device_name": "Generic USB Modem"}) == false
+    check isGen2ReaderReport(newJObject()) == false

@@ -1,8 +1,8 @@
-# Metrix Reader Gen 2 Firmware Updater
+# Metrix Reader Gen 2 Firmware Updater (Gen 2 Only)
 
 **[Open the Web Updater](https://elijahr.github.io/metrix-firmware-updater/)**
 
-Update your Metrix Reader Gen 2 from macOS, Windows, Linux, ChromeOS, or Android using Google Chrome or Microsoft Edge. Everything runs locally inside your browser—nothing leaves your computer or phone.
+Update your **Metrix Reader Gen 2** from macOS, Windows, Linux, ChromeOS, or Android using Google Chrome or Microsoft Edge. **This tool is for the Generation 2 reader only** (look on the bottom label for `Generation 2`, a serial number starting with `R2`, `FCC: 2AC7Z-ESPS3WROOM1`, and a USB-C port with a small reset pinhole next to it). Everything runs locally inside your browser—nothing leaves your computer or phone.
 
 > **Disclaimer & Legal Notice**
 > - **Experimental personal project:** This software is an experimental project created for personal use and shared with the community in case others find it useful.
@@ -59,15 +59,16 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
 2. Click **Connect with USB-C Cable** (recommended on desktop) or **Connect with Bluetooth**.
 3. Pick your reader in the browser popup:
    - **USB-C:** Choose the USB serial port (often labeled `USB Serial` or `CH340`).
-   - **Bluetooth:** Choose **`Metrix Reader XXXX`**. If your computer or phone asks for a pairing PIN, enter the **last 6 digits** of the serial number printed on the bottom label of your reader (for example, `R000000B001234` uses `001234`).
+   - **Bluetooth:** Choose **`Metrix Reader XXXX`**. If your computer or phone asks for a pairing PIN, enter the **last 6 digits** of the serial number printed on the bottom label of your reader (for example, `R200000B001234` uses `001234`).
+   - Once connected, the updater reads all installed firmware versions (Main Firmware, Test Types, Test Procedures, and Bluetooth over Bluetooth) and verifies it is a Gen 2 reader before allowing updates.
 
 ---
 
 ### Step 3: Update and wait
 
-1. Click **Update Reader** and keep the reader plugged in until the progress bar finishes (usually 1–3 minutes).
+1. Read the risk notice, check the agreement box, and click **Start Update** (usually 1–3 minutes). You can update even if slots already match the target version, or install another version.
 2. If the screen asks you to restart the reader, unplug power for 5 seconds and plug it back in.
-3. Wait for the center light on the reader to turn steady white.
+3. Wait for the center light on the reader to turn steady white, or click **Check Current Version** on Step 3 to confirm the new versions.
 
 ---
 
@@ -77,10 +78,12 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
 Your reader downloads main firmware into a separate staging bank first, so an interrupted update will **not** overwrite your working firmware. Unplug power for 5 seconds, plug it back in, and retry using a USB-C data cable.
 
 **Bluetooth scanning never finds the reader / asks for a PIN**
-Enter the **last 6 digits** of the serial number on the bottom of your reader. If Bluetooth keeps scanning without showing `Metrix Reader`, open your computer or phone's **Bluetooth settings**, **Forget / Remove** `Metrix Reader` if it is already paired, then unplug the reader's power for 5 seconds and plug it back in. On macOS, the first connection may drop right as you enter the PIN and reconnect automatically; if it stays disconnected, click **Connect with Bluetooth** again.
+1. While the reader is plugged into power (with no cartridge inserted), gently tap the **small reset pinhole next to the USB-C port** once with a paperclip or SIM tool—it should appear in the Bluetooth scan right away.
+2. If it still does not appear, open your computer or phone's **Bluetooth settings**, **Forget / Remove** `Metrix Reader` if already paired, and tap the reset pinhole again.
+3. If your device asks for a pairing PIN, enter the **last 6 digits** of the serial number on the bottom of your reader (`R200000B001234` uses `001234`). On macOS, the first connection may drop right as you enter the PIN and reconnect automatically; if it stays disconnected, click **Connect with Bluetooth** again.
 
 **Does the reader have a reset button?**
-No. There is no physical reset button or pinhole on the Metrix Reader. To reset it, remove any cartridge, unplug the USB-C power cable for 5–10 seconds, plug it back in, and wait for the center light to turn steady white.
+Yes. There is a **small reset pinhole right next to the USB-C port**. Remove any cartridge, keep the reader plugged into power, and tap inside the pinhole once with a paperclip or SIM tool (or unplug the USB-C power cable for 5–10 seconds and plug it back in), then wait for the center light to turn steady white.
 
 **Brave says "Web Bluetooth API globally disabled"**
 Brave turns off Web Bluetooth by default. Open `brave://flags`, search for **Web Bluetooth API**, set it to **Enabled**, and click **Relaunch** (or open this page in Chrome or Edge).
