@@ -2,7 +2,7 @@
 
 [Open the Web Updater](https://elijahr.github.io/metrix-firmware-updater/)
 
-This is a browser-based updater for Metrix Reader Gen 2 hardware on macOS, Windows, Linux, ChromeOS, and Android using Google Chrome or Microsoft Edge. Everything runs locally in your browser. The page walks through downloading `metrix.ipa` from Apple, connecting over USB-C or Bluetooth, updating the reader, and troubleshooting if anything stalls.
+This is a browser-based updater for the Aptitude Metrix Test Reader Gen 2 hardware on macOS, Windows, Linux, ChromeOS, and Android using Google Chrome or Microsoft Edge. Everything runs locally in your browser. The page walks through downloading `metrix.ipa` from Apple, connecting over USB-C or Bluetooth, updating the reader, and troubleshooting if anything stalls.
 
 > **Disclaimer and legal notice**
 >
