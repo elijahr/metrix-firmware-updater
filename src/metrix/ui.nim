@@ -101,6 +101,62 @@ proc jsSetHtml(el: Element; h: cstring) {.importjs: "(function(e, h){ if (e) e.i
 proc jsScrollBottom(el: Element) {.importjs: "(function(e){ if (e) e.scrollTop = e.scrollHeight; })(#)".}
 proc jsSetInterval(cb: proc(); ms: int): int {.importjs: "setInterval(#, #)".}
 proc jsGetText(el: Element): cstring {.importjs: "(function(e){ return e ? (e.textContent || '') : ''; })(#)".}
+proc jsFocus(el: Element) {.importjs: "(function(e){ if (e && e.focus) { try { e.focus(); } catch (err) {} } })(#)".}
+proc jsSetInert(el: Element; on: bool) {.importjs: "(function(e, on){ if (!e) return; try { e.inert = on; } catch (err) {} if (on) e.setAttribute('aria-hidden', 'true'); else e.removeAttribute('aria-hidden'); })(#, #)".}
+proc jsTrapModalFocus(modalEl: Element) {.importjs: """
+  (function(m){
+    if (!m) return;
+    m.addEventListener('keydown', function(ev){
+      if (ev.key !== 'Tab' || m.hidden) return;
+      var items = Array.prototype.slice.call(
+        m.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])')
+      ).filter(function(el){ return el.offsetParent !== null; });
+      if (!items.length) return;
+      var first = items[0], last = items[items.length - 1];
+      if (ev.shiftKey && document.activeElement === first) {
+        ev.preventDefault(); last.focus();
+      } else if (!ev.shiftKey && document.activeElement === last) {
+        ev.preventDefault(); first.focus();
+      }
+    });
+  })(#)
+""".}
+proc jsInitThemeToggle(btn1, btn2: Element) {.importjs: """
+  (function(b1, b2){
+    var order = ['auto', 'dark', 'light'];
+    function currentMode(){
+      try {
+        var v = localStorage.getItem('metrix-theme');
+        if (v === 'dark' || v === 'light') return v;
+      } catch (e) {}
+      return 'auto';
+    }
+    function applyMode(mode){
+      if (mode === 'dark' || mode === 'light') {
+        document.documentElement.setAttribute('data-theme', mode);
+        try { localStorage.setItem('metrix-theme', mode); } catch (e) {}
+      } else {
+        document.documentElement.removeAttribute('data-theme');
+        try { localStorage.removeItem('metrix-theme'); } catch (e) {}
+      }
+      var label = mode === 'dark' ? 'Theme: Dark' : (mode === 'light' ? 'Theme: Light' : 'Theme: Auto');
+      var aria = 'Color theme: ' + mode + '. Click to switch between Auto, Dark, and Light.';
+      [b1, b2].forEach(function(b){
+        if (!b) return;
+        b.textContent = label;
+        b.setAttribute('aria-label', aria);
+      });
+    }
+    function onClick(){
+      var cur = currentMode();
+      var next = order[(order.indexOf(cur) + 1) % order.length];
+      applyMode(next);
+    }
+    applyMode(currentMode());
+    if (b1) b1.addEventListener('click', onClick);
+    if (b2) b2.addEventListener('click', onClick);
+  })(#, #)
+""".}
 proc jsNavigatorUserAgent(): cstring {.importjs: "(typeof navigator !== 'undefined' && navigator.userAgent ? navigator.userAgent : '')".}
 proc jsWindowLocationHref(): cstring {.importjs: "(typeof window !== 'undefined' && window.location ? window.location.href : '')".}
 proc jsOpenExternal(url: cstring) {.importjs: "(function(u){ try { window.open(u, '_blank', 'noopener'); } catch (e) {} })(#)".}
@@ -292,18 +348,39 @@ proc jsDrawPlot(canvasEl: Element; xLabel, yLabel: cstring;
 proc jsShowConfirm(modalEl, msgEl, yesBtn, noBtn: Element; text: cstring): Future[bool] {.importjs: """
   (function(m, t, y, n, txt){
     return new Promise(function(resolve){
+      var prev = document.activeElement;
+      var shell = document.getElementById('app-shell');
+      if (shell) { try { shell.inert = true; } catch (err) {} shell.setAttribute('aria-hidden', 'true'); }
       t.textContent = txt;
       m.style.display = 'flex';
+      function getFocusable(){
+        return Array.prototype.slice.call(m.querySelectorAll('button:not([disabled]), a[href], input:not([disabled])'));
+      }
       function cleanup(ans){
         m.style.display = 'none';
+        if (shell) { try { shell.inert = false; } catch (err) {} shell.removeAttribute('aria-hidden'); }
         y.removeEventListener('click', onYes);
         n.removeEventListener('click', onNo);
+        m.removeEventListener('keydown', onKey);
+        if (prev && prev.focus) { try { prev.focus(); } catch (err) {} }
         resolve(ans);
       }
       function onYes(){ cleanup(true); }
       function onNo(){ cleanup(false); }
+      function onKey(ev){
+        if (ev.key === 'Escape') { ev.preventDefault(); cleanup(false); return; }
+        if (ev.key === 'Tab') {
+          var items = getFocusable();
+          if (!items.length) return;
+          var first = items[0], last = items[items.length - 1];
+          if (ev.shiftKey && document.activeElement === first) { ev.preventDefault(); last.focus(); }
+          else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); }
+        }
+      }
       y.addEventListener('click', onYes);
       n.addEventListener('click', onNo);
+      m.addEventListener('keydown', onKey);
+      if (n && n.focus) n.focus();
     });
   })(#, #, #, #, #)
 """.}
@@ -649,6 +726,11 @@ proc renderTelemetry(app: UiApp) =
     renderChanTable(chList, st)
 
 proc setProgress(pct: int; msg: string; ok = false) =
+  let track = byId("wiz-progress-track")
+  if track != nil:
+    jsSetAttr(track, "aria-valuenow".cstring, ($pct).cstring)
+    let vt = if msg.len > 0: $pct & "%: " & msg else: $pct & "%"
+    jsSetAttr(track, "aria-valuetext".cstring, vt.cstring)
   let bar = byId("wiz-progress-bar")
   if bar != nil:
     jsSetWidth(bar, ($pct & "%").cstring)
@@ -739,7 +821,7 @@ proc syncDisclaimerGate(app: UiApp) =
   jsSetDisabled(byId("btn-dev-probe"), (not app.isConnected) or busy)
   jsSetDisabled(byId("btn-step3-back"), app.isUpdating or app.isProbing)
 
-proc showWizardStep(app: UiApp; step: int) =
+proc showWizardStep(app: UiApp; step: int; focusHeading = false) =
   let step1Ready = app.hasCompleteStm32Bundle()
   let step2Ready = step1Ready and app.isConnected and not app.isConnecting and app.lastMcu.len > 0
   let maxStep = app.maxUnlockedStep()
@@ -799,12 +881,15 @@ proc showWizardStep(app: UiApp; step: int) =
       parts.add("Reader: not connected (go to Step 2)")
     setText("wiz-ready-summary", parts.join(" · "))
 
+  if focusHeading:
+    jsFocus(byId("wiz-step-" & $s & "-heading"))
+
 proc bindTabClick(app: UiApp; stepNum: int) =
   let tab = byId("tab-step-" & $stepNum)
   if tab != nil:
     tab.addEventListener("click".cstring, proc(ev: Event) =
       if stepNum <= app.maxUnlockedStep() and not app.isUpdating:
-        app.showWizardStep(stepNum))
+        app.showWizardStep(stepNum, focusHeading = true))
 
 proc updateOptionWarnings() =
   let chkEsp = byId("chk-esp32")
@@ -1874,16 +1959,16 @@ proc startUi*(t: WebBleTransport) =
     app.bindTabClick(stepIdx)
   if byId("btn-step1-next") != nil:
     byId("btn-step1-next").addEventListener("click".cstring, proc(ev: Event) =
-      if 2 <= app.maxUnlockedStep(): app.showWizardStep(2))
+      if 2 <= app.maxUnlockedStep(): app.showWizardStep(2, focusHeading = true))
   if byId("btn-step2-back") != nil:
     byId("btn-step2-back").addEventListener("click".cstring, proc(ev: Event) =
-      app.showWizardStep(1))
+      app.showWizardStep(1, focusHeading = true))
   if byId("btn-step2-next") != nil:
     byId("btn-step2-next").addEventListener("click".cstring, proc(ev: Event) =
-      if 3 <= app.maxUnlockedStep(): app.showWizardStep(3))
+      if 3 <= app.maxUnlockedStep(): app.showWizardStep(3, focusHeading = true))
   if byId("btn-step3-back") != nil:
     byId("btn-step3-back").addEventListener("click".cstring, proc(ev: Event) =
-      app.showWizardStep(2))
+      app.showWizardStep(2, focusHeading = true))
 
   if byId("file-bundle") != nil:
     byId("file-bundle").addEventListener("change".cstring, proc(ev: Event) =
@@ -1948,13 +2033,28 @@ proc startUi*(t: WebBleTransport) =
     byId("chk-agree-disclaimer").addEventListener("change".cstring, proc(ev: Event) =
       app.syncDisclaimerGate())
   app.syncDisclaimerGate()
+  if byId("btn-copy-ipatool") != nil:
+    byId("btn-copy-ipatool").addEventListener("click".cstring, proc(ev: Event) =
+      proc copyCmds() {.async.} =
+        let txt = ($jsGetText(byId("ipatool-cmd"))).strip()
+        let ok = await jsCopyToClipboard(txt.cstring)
+        setText("copy-ipatool-status",
+          if ok: "Copied ipatool commands."
+          else: "Copy failed — select and copy the commands above manually.")
+      discard copyCmds())
+  jsInitThemeToggle(byId("btn-toggle-theme"), byId("btn-gate-theme"))
   if byId("chk-terms-gate") != nil and byId("btn-terms-gate-agree") != nil:
+    jsSetInert(byId("app-shell"), true)
+    jsTrapModalFocus(byId("terms-gate-modal"))
+    jsFocus(byId("terms-gate-title"))
     jsSetDisabled(byId("btn-terms-gate-agree"), not jsIsChecked(byId("chk-terms-gate")))
     byId("chk-terms-gate").addEventListener("change".cstring, proc(ev: Event) =
       jsSetDisabled(byId("btn-terms-gate-agree"), not jsIsChecked(byId("chk-terms-gate"))))
     byId("btn-terms-gate-agree").addEventListener("click".cstring, proc(ev: Event) =
       if jsIsChecked(byId("chk-terms-gate")):
-        jsSetHidden(byId("terms-gate-modal"), true))
+        jsSetHidden(byId("terms-gate-modal"), true)
+        jsSetInert(byId("app-shell"), false)
+        jsFocus(byId("page-title")))
   if byId("sim-cartridge") != nil:
     byId("sim-cartridge").addEventListener("change".cstring, proc(ev: Event) =
       app.updateCartridgeVisual())

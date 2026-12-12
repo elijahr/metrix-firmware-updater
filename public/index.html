@@ -16,6 +16,8 @@
       --accent: #1d4ed8;
       --accent-hover: #1e40af;
       --accent-text: #ffffff;
+      --link: #1d4ed8;
+      --danger-btn: #b91c1c;
       --ok: #15803d;
       --ok-bg: #ecfdf3;
       --err: #b91c1c;
@@ -25,17 +27,41 @@
       --code-bg: #eae8e1;
       --bezel: #181a20;
     }
+    html[data-theme="dark"] {
+      color-scheme: dark;
+      --bg: #121316;
+      --surface: #1b1c21;
+      --surface-alt: #24262e;
+      --text: #f0f0f3;
+      --muted: #a1a1aa;
+      --border: #2e3038;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --accent-text: #ffffff;
+      --link: #60a5fa;
+      --danger-btn: #dc2626;
+      --ok: #4ade80;
+      --ok-bg: #0f291a;
+      --err: #f87171;
+      --err-bg: #2d1416;
+      --warn: #fbbf24;
+      --warn-bg: #2a1f0d;
+      --code-bg: #23252d;
+      --bezel: #0d0e12;
+    }
     @media (prefers-color-scheme: dark) {
-      :root {
+      html:not([data-theme="light"]) {
         --bg: #121316;
         --surface: #1b1c21;
         --surface-alt: #24262e;
         --text: #f0f0f3;
         --muted: #a1a1aa;
         --border: #2e3038;
-        --accent: #3b82f6;
-        --accent-hover: #2563eb;
+        --accent: #2563eb;
+        --accent-hover: #1d4ed8;
         --accent-text: #ffffff;
+        --link: #60a5fa;
+        --danger-btn: #dc2626;
         --ok: #4ade80;
         --ok-bg: #0f291a;
         --err: #f87171;
@@ -45,6 +71,9 @@
         --code-bg: #23252d;
         --bezel: #0d0e12;
       }
+    }
+    html[data-theme="light"] {
+      color-scheme: light;
     }
     * { box-sizing: border-box; }
     body {
@@ -130,6 +159,39 @@
     :focus-visible {
       outline: 3px solid var(--accent);
       outline-offset: 2px;
+    }
+    a { color: var(--link); }
+    .skip-link {
+      position: fixed;
+      top: -120px;
+      left: 16px;
+      z-index: 300;
+      background: var(--accent);
+      color: var(--accent-text);
+      padding: 10px 16px;
+      border-radius: 8px;
+      font-weight: 600;
+      text-decoration: none;
+    }
+    .skip-link:focus-visible { top: 14px; }
+    .topbar-actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .file-btn-wrap {
+      display: inline-flex;
+      position: relative;
+    }
+    .file-btn-wrap:focus-within label.file-btn {
+      outline: 3px solid var(--accent);
+      outline-offset: 2px;
+    }
+    input[type="checkbox"] {
+      width: 20px;
+      height: 20px;
+      accent-color: var(--accent);
     }
     code {
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -319,7 +381,7 @@
     }
     button.ghost:hover { color: var(--text); text-decoration: underline; }
     button.danger {
-      background: var(--err);
+      background: var(--danger-btn);
       color: #ffffff;
       border: none;
       border-radius: 8px;
@@ -698,19 +760,37 @@
       max-height: 90vh; overflow-y: auto; font-size: 0.9rem; line-height: 1.5;
     }
     #terms-gate-box h2 {
-      margin: 0 0 10px; font-size: 1.25rem; color: var(--err);
+      margin: 0; font-size: 1.25rem; color: var(--err);
     }
+    #terms-gate-box .modal-hdr {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; flex-wrap: wrap; margin-bottom: 10px;
+    }
+    #terms-gate-box ul { margin: 8px 0 12px; padding-left: 20px; }
+    #terms-gate-box li { margin-bottom: 6px; }
     #terms-gate-box p { margin: 0 0 10px; }
   </style>
+  <script>
+    (function(){
+      try {
+        var t = localStorage.getItem('metrix-theme');
+        if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t);
+      } catch (e) {}
+    })();
+  </script>
 </head>
 <body>
-  <div class="app-shell">
+  <a href="#main-content" class="skip-link">Skip to main content</a>
+  <div id="app-shell" class="app-shell" inert aria-hidden="true">
     <header class="topbar">
       <div>
-        <h1>Metrix Reader Gen 2 Firmware Updater</h1>
+        <h1 id="page-title" tabindex="-1">Metrix Reader Gen 2 Firmware Updater</h1>
         <div class="hint" style="margin-top:2px;">For <strong>Metrix Reader Gen 2 only</strong> (serial starting with <code>R2</code>, <code>FCC: 2AC7Z-ESPS3WROOM1</code> on the bottom label).</div>
       </div>
-      <button id="btn-toggle-dev" type="button" class="dev-toggle" aria-pressed="false">Developer Mode: Off</button>
+      <div class="topbar-actions">
+        <button id="btn-toggle-theme" type="button" class="dev-toggle" aria-label="Switch color theme">Theme: Auto</button>
+        <button id="btn-toggle-dev" type="button" class="dev-toggle" aria-pressed="false">Developer Mode: Off</button>
+      </div>
     </header>
 
     <nav id="mode-tabs" class="mode-tabs" role="tablist" aria-label="Developer Views" hidden>
@@ -718,7 +798,7 @@
       <button id="mode-tab-emulator" type="button" class="mode-tab" role="tab" aria-selected="false">Emulator</button>
     </nav>
 
-    <main>
+    <main id="main-content" tabindex="-1">
       <div id="view-firmware">
       <div class="notice warn" id="platform-banner" style="display:none;" role="alert">
         <strong>Use Chrome or Edge on a computer (or Chrome on Android):</strong>
@@ -734,30 +814,35 @@
 
       <nav class="wizard-tabs" aria-label="Update steps">
         <button id="tab-step-1" type="button" class="wizard-tab active" aria-current="step">
-          <span class="tab-num">1</span>
+          <span class="sr-only">Step </span><span class="tab-num">1</span><span class="sr-only">: </span>
           <span>Get Firmware</span>
         </button>
         <button id="tab-step-2" type="button" class="wizard-tab">
-          <span class="tab-num">2</span>
+          <span class="sr-only">Step </span><span class="tab-num">2</span><span class="sr-only">: </span>
           <span>Connect Reader</span>
         </button>
         <button id="tab-step-3" type="button" class="wizard-tab">
-          <span class="tab-num">3</span>
+          <span class="sr-only">Step </span><span class="tab-num">3</span><span class="sr-only">: </span>
           <span>Update Reader</span>
         </button>
       </nav>
 
       <!-- STEP 1: GET & LOAD FIRMWARE -->
-      <section id="wiz-step-1" class="wizard-panel" aria-labelledby="tab-step-1">
-        <h2>Get the official firmware file</h2>
+      <section id="wiz-step-1" class="wizard-panel" aria-labelledby="wiz-step-1-heading">
+        <h2 id="wiz-step-1-heading" tabindex="-1">Get the official firmware file</h2>
         <p class="lead">
           Select the official <code>.ipa</code> file, or select the <code>.bin</code> files.
           Everything runs locally in your browser and is checked before touching your reader.
         </p>
+        <p class="hint" style="margin:-12px 0 18px;">
+          Takes about 5 to 15 minutes. You can pause between steps at any time. Nothing is written to your reader until you click Start Update in Step 3.
+        </p>
 
         <div class="actions">
-          <label for="file-bundle" class="file-btn">Choose Firmware File (.ipa or .bin)</label>
-          <input id="file-bundle" class="sr-only" type="file" accept=".ipa,.zip,.bin" multiple>
+          <span class="file-btn-wrap">
+            <label for="file-bundle" class="file-btn">Choose Firmware File (.ipa or .bin)</label>
+            <input id="file-bundle" class="sr-only" type="file" accept=".ipa,.zip,.bin" multiple>
+          </span>
         </div>
         <div id="bundle-status" class="status-line" aria-live="polite"></div>
 
@@ -770,8 +855,12 @@
           <li>Install <a href="https://github.com/majd/ipatool/releases" target="_blank" rel="noopener">ipatool</a> for Windows, Mac, or Linux (on Mac with Homebrew: <code>brew install ipatool</code>).</li>
           <li>
             Open Terminal (Mac/Linux) or PowerShell (Windows) and run:
-            <pre class="mono" style="background:var(--surface); border:1px solid var(--border); padding:12px; border-radius:8px; overflow:auto; margin:8px 0 4px;">ipatool auth login
+            <pre id="ipatool-cmd" class="mono" style="background:var(--surface); border:1px solid var(--border); padding:12px; border-radius:8px; overflow:auto; margin:8px 0 6px;">ipatool auth login
 ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-reader-firmware-updater -o metrix.ipa</pre>
+            <div class="actions" style="margin:6px 0;">
+              <button id="btn-copy-ipatool" type="button" class="secondary small">Copy Commands</button>
+              <span id="copy-ipatool-status" class="hint" aria-live="polite"></span>
+            </div>
             <span class="hint">If you run into trouble signing in with <code>ipatool</code>, search the <a href="https://github.com/majd/ipatool/issues" target="_blank" rel="noopener">ipatool GitHub issues</a> for similar errors and workarounds.</span>
           </li>
           <li>Click Choose Firmware File (.ipa or .bin) above and select <code>metrix.ipa</code>.</li>
@@ -779,13 +868,13 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
 
         <div class="wiz-nav">
           <span></span>
-          <button id="btn-step1-next" type="button" class="primary">Continue to Connect &rarr;</button>
+          <button id="btn-step1-next" type="button" class="primary">Continue to Connect <span aria-hidden="true">&rarr;</span></button>
         </div>
       </section>
 
       <!-- STEP 2: CONNECT READER -->
-      <section id="wiz-step-2" class="wizard-panel" aria-labelledby="tab-step-2" hidden>
-        <h2>Connect your reader</h2>
+      <section id="wiz-step-2" class="wizard-panel" aria-labelledby="wiz-step-2-heading" hidden>
+        <h2 id="wiz-step-2-heading" tabindex="-1">Connect your reader</h2>
         <p class="lead">Remove any test cartridge from the reader first, then choose how to connect.</p>
 
         <div class="actions">
@@ -806,14 +895,14 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
         <div id="reader-versions-step2" class="version-list" hidden aria-live="polite"></div>
 
         <div class="wiz-nav">
-          <button id="btn-step2-back" type="button" class="ghost">&larr; Back</button>
-          <button id="btn-step2-next" type="button" class="primary">Continue to Update &rarr;</button>
+          <button id="btn-step2-back" type="button" class="ghost"><span aria-hidden="true">&larr;</span> Back</button>
+          <button id="btn-step2-next" type="button" class="primary">Continue to Update <span aria-hidden="true">&rarr;</span></button>
         </div>
       </section>
 
       <!-- STEP 3: UPDATE READER -->
-      <section id="wiz-step-3" class="wizard-panel" aria-labelledby="tab-step-3" hidden>
-        <h2>Update your reader</h2>
+      <section id="wiz-step-3" class="wizard-panel" aria-labelledby="wiz-step-3-heading" hidden>
+        <h2 id="wiz-step-3-heading" tabindex="-1">Update your reader</h2>
         <p class="lead" id="wiz-ready-summary">
           Load your firmware file in Step 1 and connect your reader in Step 2, then click Start Update.
         </p>
@@ -845,7 +934,7 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
         </div>
 
         <div class="progress-wrap">
-          <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div id="wiz-progress-track" class="progress-track" role="progressbar" aria-label="Firmware update progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
             <div id="wiz-progress-bar" class="progress-fill"></div>
           </div>
           <div id="wiz-progress-text" class="progress-text" aria-live="polite"></div>
@@ -866,7 +955,7 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
         </div>
 
         <div class="wiz-nav">
-          <button id="btn-step3-back" type="button" class="ghost">&larr; Back</button>
+          <button id="btn-step3-back" type="button" class="ghost"><span aria-hidden="true">&larr;</span> Back</button>
           <span></span>
         </div>
       </section>
@@ -1181,20 +1270,26 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
       </div><!-- /#view-emulator -->
     </main>
     <footer class="hint site-footer">
-      <span>Unofficial open-source project &middot; Not affiliated with Aptitude Medical Systems, Inc. &middot; Metrix&reg; is a registered trademark of Aptitude Medical Systems, Inc. &middot; No vendor firmware hosted &middot; Provided "AS IS" with no warranty under the <a href="https://github.com/elijahr/metrix-firmware-updater/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a> &middot; <a href="https://github.com/elijahr/metrix-firmware-updater/blob/main/TERMS.md" target="_blank" rel="noopener">Terms &amp; Disclaimer</a> &middot; <a href="https://github.com/elijahr/metrix-firmware-updater" target="_blank" rel="noopener">Source on GitHub</a></span>
+      <span>Unofficial open-source project <span aria-hidden="true">&middot;</span> Not affiliated with Aptitude Medical Systems, Inc. <span aria-hidden="true">&middot;</span> Metrix&reg; is a registered trademark of Aptitude Medical Systems, Inc. <span aria-hidden="true">&middot;</span> No vendor firmware hosted <span aria-hidden="true">&middot;</span> Provided "AS IS" with no warranty under the <a href="https://github.com/elijahr/metrix-firmware-updater/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a> <span aria-hidden="true">&middot;</span> <a href="https://github.com/elijahr/metrix-firmware-updater/blob/main/TERMS.md" target="_blank" rel="noopener">Terms &amp; Disclaimer</a> <span aria-hidden="true">&middot;</span> <a href="https://github.com/elijahr/metrix-firmware-updater" target="_blank" rel="noopener">Source on GitHub</a></span>
       <a href="https://ko-fi.com/axiomantic" target="_blank" rel="noopener" style="display:inline-flex; line-height:0;"><img src="https://img.shields.io/badge/Buy%20me%20a%20root%20beer-Ko--fi-7b3f00?style=for-the-badge&logo=ko-fi&logoColor=white" alt="Buy me a root beer on Ko-fi" height="28" style="border-radius:4px;"></a>
     </footer>
   </div>
 
-  <div id="terms-gate-modal" role="dialog" aria-modal="true" aria-labelledby="terms-gate-title">
+  <div id="terms-gate-modal" role="dialog" aria-modal="true" aria-labelledby="terms-gate-title" aria-describedby="terms-gate-summary">
     <div id="terms-gate-box">
-      <h2 id="terms-gate-title">Important Warning</h2>
-      <p><strong>Do NOT use or rely on this software or any associated materials for any medical purpose, diagnosis, or treatment decision, or as a substitute for professional healthcare judgment.</strong> Always seek the advice of a qualified healthcare professional for any medical questions.</p>
-      <p>Always follow the device manufacturer's official instructions. The only manufacturer-supported way to update a Metrix Reader Gen 2 is Aptitude Medical Systems' official iOS app (<a href="https://www.aptitudemedical.com/reader/app" target="_blank" rel="noopener">aptitudemedical.com/reader/app</a>). If you own or can borrow an iPhone or iPad, use the official app instead.</p>
-      <p>This software is provided free of charge for informational, educational, and personal proof-of-concept purposes. Its source code is published open-source for you to inspect and evaluate. Any voluntary tips do not purchase software, support, or a warranty.</p>
-      <p>No claims are made about fitness for any purpose, everything is provided "AS IS" with no warranty, and any part of the system can fail at any time. Using unofficial software may void your device's warranty, permanently break ("brick") your reader, or cause invalid or inaccurate test results. Your use is completely at your own risk.</p>
-      <p>This project is not associated with or endorsed by Aptitude Medical Systems, Inc. Metrix&reg; is a registered trademark of Aptitude Medical Systems, Inc.; all other trademarks belong to their respective owners. No vendor firmware is hosted here.</p>
-      <p>By using this software or website, you confirm that you are 18 years of age or older and agree to the full <a href="https://github.com/elijahr/metrix-firmware-updater/blob/main/TERMS.md" target="_blank" rel="noopener">Terms of Use and Disclaimer</a>.</p>
+      <div class="modal-hdr">
+        <h2 id="terms-gate-title" tabindex="-1">Important Warning</h2>
+        <button id="btn-gate-theme" type="button" class="dev-toggle" aria-label="Switch color theme">Theme: Auto</button>
+      </div>
+      <p id="terms-gate-summary"><strong>Before using this page, please read these safety and legal notices:</strong></p>
+      <ul>
+        <li><strong>Not for medical decisions:</strong> Do not rely on this tool or related notes for medical decisions or as a substitute for healthcare advice. Consult a qualified healthcare professional for medical questions.</li>
+        <li><strong>Official app recommended:</strong> Aptitude's official iOS app (<a href="https://www.aptitudemedical.com/reader/app" target="_blank" rel="noopener">aptitudemedical.com/reader/app</a>) is the only manufacturer-supported way to update a Metrix Reader Gen 2. Use it if you can borrow an iPhone or iPad, and always follow the manufacturer's instructions.</li>
+        <li><strong>Free, open-source proof of concept:</strong> Provided free of charge for informational and educational inspection. Any voluntary tip does not buy software, support, or a warranty.</li>
+        <li><strong>"AS IS" with no warranty:</strong> No claims are made about fitness for any purpose, and any part of the system can fail at any time. Using unofficial tools may void your warranty, break ("brick") your reader, or cause invalid test results.</li>
+        <li><strong>Independent project:</strong> Not affiliated with or endorsed by Aptitude Medical Systems, Inc. Metrix&reg; is a registered trademark of Aptitude Medical Systems, Inc.; all other marks belong to their respective owners. No vendor firmware is hosted here.</li>
+      </ul>
+      <p>By continuing, you confirm you are 18 or older and agree to the full <a href="https://github.com/elijahr/metrix-firmware-updater/blob/main/TERMS.md" target="_blank" rel="noopener">Terms of Use and Disclaimer</a>.</p>
       <label style="display:flex; align-items:flex-start; gap:8px; margin:12px 0; font-weight:600; cursor:pointer;">
         <input id="chk-terms-gate" type="checkbox" style="margin-top:3px; flex-shrink:0;">
         <span>I am 18 or older, and I have read, understood, and agree to these warnings and the Terms of Use.</span>
