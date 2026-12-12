@@ -59,3 +59,7 @@ The [emulator/](emulator/) directory contains an ESP-IDF v5.3 firmware scaffold 
 ### Protocol and recovery notes
 
 See [docs/PROTOCOL_AND_RECOVERY.md](docs/PROTOCOL_AND_RECOVERY.md) for informal hardware slot notes, protocol observations, and recovery procedures.
+
+## Support
+
+If this tool saved you a headache and you'd like to say thanks, you can [buy me a coffee on Ko-fi](https://ko-fi.com/axiomantic). Tips are optional and do not come with support or warranty.
