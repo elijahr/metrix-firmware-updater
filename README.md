@@ -62,4 +62,8 @@ See [docs/PROTOCOL_AND_RECOVERY.md](docs/PROTOCOL_AND_RECOVERY.md) for informal 
 
 ## Support
 
-If this tool saved you a headache and you'd like to say thanks, you can [buy me a coffee on Ko-fi](https://ko-fi.com/axiomantic). Tips are optional and do not come with support or warranty.
+If this tool saved you a headache and you'd like to say thanks:
+
+[![Buy me a root beer on Ko-fi](https://img.shields.io/badge/Buy%20me%20a%20root%20beer-Ko--fi-7b3f00?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/axiomantic)
+
+Tips are optional and do not come with support or warranty.

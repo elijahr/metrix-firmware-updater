@@ -673,6 +673,38 @@
       background: var(--bg); color: var(--text); border: 1px solid var(--border);
       border-radius: 12px; padding: 22px; max-width: 460px; width: 100%;
     }
+    .site-footer {
+      margin-top: 28px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      font-size: 0.8rem;
+      line-height: 1.5;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    a.tip-btn, a.tip-btn:visited {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 14px;
+      border-radius: 999px;
+      background: #7b3f00;
+      color: #ffffff;
+      font-size: 0.84rem;
+      font-weight: 600;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+    a.tip-btn:hover {
+      filter: brightness(1.12);
+      text-decoration: none;
+    }
+    a.tip-btn:active {
+      transform: translateY(1px);
+    }
   </style>
 </head>
 <body>
@@ -1149,8 +1181,9 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
       </fieldset>
       </div><!-- /#view-emulator -->
     </main>
-    <footer class="hint" style="margin-top:28px; padding-top:14px; border-top:1px solid var(--border); font-size:0.8rem; line-height:1.5;">
-      Unofficial open-source project &middot; Not affiliated with Aptitude Medical Systems, Inc. &middot; No vendor firmware hosted &middot; Provided "AS IS" with no warranty under the <a href="https://github.com/elijahr/metrix-firmware-updater/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a> &middot; <a href="https://github.com/elijahr/metrix-firmware-updater" target="_blank" rel="noopener">Source on GitHub</a> &middot; <a href="https://ko-fi.com/axiomantic" target="_blank" rel="noopener">Buy me a coffee (Ko-fi)</a>
+    <footer class="hint site-footer">
+      <span>Unofficial open-source project &middot; Not affiliated with Aptitude Medical Systems, Inc. &middot; No vendor firmware hosted &middot; Provided "AS IS" with no warranty under the <a href="https://github.com/elijahr/metrix-firmware-updater/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a> &middot; <a href="https://github.com/elijahr/metrix-firmware-updater" target="_blank" rel="noopener">Source on GitHub</a></span>
+      <a class="tip-btn" href="https://ko-fi.com/axiomantic" target="_blank" rel="noopener">Buy me a root beer</a>
     </footer>
   </div>
 
