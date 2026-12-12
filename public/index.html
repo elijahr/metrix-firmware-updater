@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Metrix Reader Gen 2 Firmware Updater (Gen 2 Only)</title>
+  <title>Unofficial Metrix Reader Gen 2 Firmware Updater (Gen 2 Only)</title>
   <style>
     :root {
       color-scheme: light dark;
@@ -892,7 +892,7 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
         <div class="quiet-body hint">
           <p style="margin-top:0;">
             <strong>Bluetooth update failed or disconnected:</strong>
-            Your reader downloads main firmware into an isolated staging bank first, so an interrupted transfer will not overwrite your working reader firmware. Unplug the power cable for 5 seconds, plug it back in, and retry with a USB-C data cable instead (in Step 2, choose Connect with USB-C Cable). USB-C bypasses Bluetooth and talks directly to the main processor.
+            Your reader downloads main firmware into an isolated staging bank first, so an interrupted main-firmware transfer typically leaves your previous main firmware intact. Unplug the power cable for 5 seconds, plug it back in, and retry with a USB-C data cable instead (in Step 2, choose Connect with USB-C Cable). USB-C bypasses Bluetooth and talks directly to the main processor.
           </p>
           <p>
             <strong>Bluetooth pairing asks for a PIN:</strong>
@@ -1182,7 +1182,7 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
       </div><!-- /#view-emulator -->
     </main>
     <footer class="hint site-footer">
-      <span>Unofficial open-source project &middot; Not affiliated with Aptitude Medical Systems, Inc. &middot; No vendor firmware hosted &middot; Provided "AS IS" with no warranty under the <a href="https://github.com/elijahr/metrix-firmware-updater/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a> &middot; <a href="https://github.com/elijahr/metrix-firmware-updater" target="_blank" rel="noopener">Source on GitHub</a></span>
+      <span>Unofficial open-source project &middot; Not affiliated with Aptitude Medical Systems, Inc. &middot; Metrix&reg; is a registered trademark of Aptitude Medical Systems, Inc. &middot; No vendor firmware hosted &middot; Provided "AS IS" with no warranty under the <a href="https://github.com/elijahr/metrix-firmware-updater/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a> &middot; <a href="https://github.com/elijahr/metrix-firmware-updater" target="_blank" rel="noopener">Source on GitHub</a></span>
       <a class="tip-btn" href="https://ko-fi.com/axiomantic" target="_blank" rel="noopener">Buy me a root beer</a>
     </footer>
   </div>

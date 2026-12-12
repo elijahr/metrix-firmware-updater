@@ -80,7 +80,7 @@
   <main>
     <h1>Metrix Reader Emulator: ESP32-S3 Flasher</h1>
     <p class="sub">
-      Flashes the ESP32-S3 reader emulator firmware over Web Serial.
+      Flashes the open-source ESP32-S3 emulator firmware onto a separate ESP32-S3 dev board over Web Serial (not for real Metrix readers).
       <a href="../">&larr; Back to Firmware Updater</a>
     </p>
 
@@ -124,6 +124,9 @@
       </div>
       <pre id="serial-log"></pre>
     </section>
+    <footer style="margin-top:24px; padding-top:12px; border-top:1px solid var(--border); color:var(--muted); font-size:0.8rem; line-height:1.5;">
+      Unofficial open-source developer tool &middot; Not affiliated with Aptitude Medical Systems, Inc. &middot; Metrix&reg; is a registered trademark of Aptitude Medical Systems, Inc. &middot; Provided "AS IS" with no warranty under the <a href="https://github.com/elijahr/metrix-firmware-updater/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a>.
+    </footer>
   </main>
 
   <script type="module" src="./esptool-flasher.js"></script>

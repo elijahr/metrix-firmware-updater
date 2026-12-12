@@ -1,6 +1,6 @@
 # Metrix Reader Gen 2 protocol, firmware slots, and recovery notes
 
-> These are informal interoperability observations and recovery notes for the Metrix Reader Gen 2. This is not an official technical manual, may contain inaccuracies or become outdated with future hardware or firmware revisions, and is for informational reference only.
+> These are informal interoperability observations and recovery notes for the Metrix Reader Gen 2. This is not an official technical manual, is not affiliated with or endorsed by Aptitude Medical Systems, Inc., may contain inaccuracies or become outdated with future hardware or firmware revisions, and is provided "AS IS" with no warranty for informational reference only. Metrix® is a registered trademark of Aptitude Medical Systems, Inc.
 
 ## 1. Multi-processor architecture and firmware slots
 
@@ -65,7 +65,7 @@ Pre-flight checks in [payloads.nim](../src/metrix/payloads.nim) verify both the 
 
 ### 1.5 Acquiring the vendor `.ipa` and extracting firmware payloads
 
-Apple FairPlay DRM inside the vendor iOS app (`com.aptitudemedical.metrix-reader-firmware-updater`) only encrypts the Mach-O executable (`Payload/MetrixReaderFirmwareUpdater.app/MetrixReaderFirmwareUpdater`). The four firmware `.bin` payloads are plain ZIP entries inside the `.ipa`.
+The four firmware `.bin` payloads are standard unencrypted files stored inside the `.ipa` ZIP archive (`com.aptitudemedical.metrix-reader-firmware-updater`).
 
 Download the `.ipa` via `ipatool` on Windows, macOS, or Linux. Your Apple ID must have accepted Apple's store terms (sign in once in iTunes, Apple Music, or Apple TV on Windows or Mac for a new account). If you run into sign-in errors, check the [`ipatool` GitHub issues](https://github.com/majd/ipatool/issues).
 
@@ -158,11 +158,11 @@ During `CMD01`/`CMD02`/`CMD03`, `dispatch_cmd` (`0x0801c698`) runs inside `HAL_U
 
 ### 2.5 Update order and power-cycle requirement
 
-Both the iOS app's static plan table (`0x0EE2F8..0x0EE408`) and `OSLOG` (`[0x0e0800]`, `[0x0e0940]`) enforce a fixed update order (matched in [ui.nim](../src/metrix/ui.nim)):
+Updates follow a fixed order (matched in [ui.nim](../src/metrix/ui.nim)):
 1. `CMD01*` (`STM32_Config_Chip`, `0x08078000`, 32 KB)
 2. `CMD02*` (`STM32_Config_Assay`, `0x08070000`, 32 KB)
 3. `CMD03*` (`STM32_Application`, `0x08040000`, 192 KB). In `v2.0.0`, `CMD03*` calls `0x0801d234` to write Page 31 (`0x0800F800 = 1`) before reporting `"Boot info updated successfully!"` / `ACK01`.
-4. `CMD04*` sends `ACK01` (on `huart6`) and invokes `__NVIC_SystemReset()` (`0x0801d22c` -> `0x0801c44c`). When upgrading from `v1.0.1`, `OSLOG` `[0x0e0800]` / `[0x0e0940]` note a physical USB-C power cycle is needed to activate the staged image and re-sync the ESP32-S3 BLE bridge (whose `uTask` does not reset on an STM32 software reset).
+4. `CMD04*` sends `ACK01` (on `huart6`) and invokes `__NVIC_SystemReset()` (`0x0801d22c` -> `0x0801c44c`). When upgrading from older firmware (such as `v1.0.1`), a physical USB-C power cycle may be needed to activate the staged image and re-sync the ESP32-S3 BLE bridge (which does not reset on an STM32 software reset).
 5. ESP32 BLE OTA (`ABF5`/`ABF6`, skipped over USB-C).
 
 ## 3. ESP32-S3 BLE bridge (`esp32_ble_ota-v1.0.6.bin`) and quirks
@@ -189,15 +189,11 @@ On boot, the STM32 (`0x0801c4c8`) sends `{"s":1}*` followed by `Reader - SN` ove
 - `D1` (`0x4200daa8`): `ABF6` casts write length to `uint8_t` (`len & 0xFF`). Writes of `256` bytes or more corrupt the ESP32 OTA image. [sequencers.nim](../src/metrix/sequencers.nim) sends `128` B (`EspOtaChunk`) and asserts `<= 255` B.
 - `D2` (`0x3fc99c20`): Advertising declares a 2-byte UUID (`0xABF0`) while Bluedroid reads 16 bytes, broadcasting a shifting 128-bit UUID in the primary adv packet (`uuids=[]` in CoreBluetooth). Clients must filter scans by name prefix `"Metrix Reader"`, not service UUID.
 - `D7` (`0x4200d780`, `0x4200d9b3`): `esp_ota_begin` passes `OTA_WITH_SEQUENTIAL_WRITES` (`-2`), so the ESP32 erases each 4 KB SPI flash sector on demand when the first `ABF6` write enters that sector. Outrunning the flash erase or CoreBluetooth `Write-Without-Response` interval (~30 ms) drops packets cleanly without partial validation: `esp_ota_end()` fails over UART and `esp_restart()` rolls back to the healthy partition. Accordingly, `runEsp32Ota` pauses `25 ms` per 128 B chunk, `80 ms` after the first chunk of each 4 KB sector, and `2000 ms` before `ABF5 = 0x03`.
-- Dropped `0x03` (`EspOtaEnd`) on `ABF5` (`OSLOG [0x0e0470]`): Because `ABF5` uses `Write-Without-Response`, `0x03` can drop if sent while `ABF6` buffers are still draining. `runEsp32Ota` waits up to `3 s` for disconnect and re-sends `0x03` up to 3 attempts.
+- Dropped `0x03` (`EspOtaEnd`) on `ABF5`: Because `ABF5` uses `Write-Without-Response`, `0x03` can drop if sent while `ABF6` buffers are still draining. `runEsp32Ota` waits up to `3 s` for disconnect and re-sends `0x03` up to 3 attempts.
 
-### 3.4 Vendor iOS app (`metrix.ipa`) unencrypted sections and legacy `ESP v1.0.1` handling
+### 3.4 Legacy Bluetooth firmware (`ESP v1.0.1`) handling
 
-FairPlay (`LC_ENCRYPTION_INFO_64`) encrypts file offsets `0x004000..0x0E0000` of `MetrixReaderFirmwareUpdater`, leaving `0x0E0000..0x119670` (`235,120` B) unencrypted:
-- `__LINKEDIT` (`934` symbols): imports only `CryptoKit.SHA256` (for checking bundled `.bin` digests) and `CoreBluetooth`, with zero wire encryption, signing, HMAC, or network calls.
-- `__DATA.__data` (`0x0EE2F8..0x0EE408`, `0x0EEF88..0x0EEFD8`): static 4-image update table (`STM32_Config_Chip`, `STM32_Config_Assay`, `STM32_Application`, `esp32_ble_ota`) and 5-command table (`CMD01*`, `CMD02*`, `CMD03*`, `CMD04*`, `CMD17*`).
-- `__TEXT.__oslogstring` (`0x0E0000..0x0E0CA3`): contains a `"Rev B 老栈 / legacy stack (ESP v1.0.1)"` branch (`[0x0e02d0]..[0x0e0a70]`) with `CMD17*` round-based legacy detection, `BLE01*` withholding (because `ESP v1.0.1` drops BLE if sent `BLE01*`), and `ABF2` handling. In our web updater, if the first `CMD17*` round stalls on `ABF2` while `ABF5`/`ABF6` are present, Step 2 flags legacy Bluetooth firmware, skips `BLE01*`, and makes Step 3 update Bluetooth via `ABF5`/`ABF6` before sending STM32 commands.
-- `faq-content.md` (unencrypted in IPA bundle): documents last-6-digit SN pairing (`[pairingCode]`), mid-update disconnects when unpaired or using stale bonds (`[keepsDisconnecting]`), and power-cycle recovery (`[updateStuck]`).
+Older Bluetooth bridge firmware (such as `ESP v1.0.1`) can stall on the first `CMD17*` notification round on `ABF2` and disconnects if sent `BLE01*` on `ABF3`. In the web updater, if the first `CMD17*` round stalls on `ABF2` while `ABF5`/`ABF6` are present, Step 2 flags legacy Bluetooth firmware, skips `BLE01*`, and makes Step 3 update Bluetooth via `ABF5`/`ABF6` before sending STM32 commands.
 
 ## 4. Failure assessment and recovery playbook
 
@@ -205,7 +201,7 @@ Because the STM32 isolates the bootloader, staging slot, active slot, and config
 
 ### Scenario A: Interrupted STM32 application update (`CMD03`)
 - **What happens:** Cable unplugged or BLE drops before `196,608` bytes finish.
-- **Why it is safe:** `CMD03` only erases and writes staging pages `128..223` (`0x08040000`..`0x0806FFFF`). Page 31 (`0x0800F800` boot flag) and pages `32..127` (`0x08010000` active app) stay untouched, so after ~4 seconds or a power cycle the reader boots the previous active application.
+- **Expected behavior:** `CMD03` only erases and writes staging pages `128..223` (`0x08040000`..`0x0806FFFF`). Page 31 (`0x0800F800` boot flag) and pages `32..127` (`0x08010000` active app) stay untouched, so after ~4 seconds or a power cycle the reader boots the previous active application.
 - **Recovery:** Power-cycle the reader, reconnect (USB-C recommended), and re-run `CMD03` -> `CMD04`.
 
 ### Scenario B: Complete-but-corrupt `CMD03` transfer
@@ -219,7 +215,7 @@ Because the STM32 isolates the bootloader, staging slot, active slot, and config
 ### Scenario D: Failed ESP32 BLE update (`ABF5`/`ABF6`)
 - **What happens:** Dropped packets during `ABF6` fail `esp_ota_end()` validation, or bad BLE config prevents connection.
 - **Automatic rollback:** ESP-IDF OTA switches back to the previous working factory/OTA partition when image validation fails (`esp_ota_end`) or resets before `esp_ota_mark_app_valid_cancel_rollback()`.
-- **Direct USB-C bypass:** Plugging in USB-C (`/dev/cu.usbserial-10`) routes CH340 straight to STM32 `USART2` (`huart2`), bypassing the ESP32-S3 completely so all STM32 updates (`CMD01`..`CMD04`, `CMD10`, `CMD17`) still work.
+- **Direct USB-C bypass:** Plugging in USB-C (USB Serial / CH340) routes CH340 straight to STM32 `USART2` (`huart2`), bypassing the ESP32-S3 completely so all STM32 updates (`CMD01`..`CMD04`, `CMD10`, `CMD17`) still work.
 
 ### Scenario E: STM32 status stuck at `5` ("Reader booting failed!")
 - **What happens:** If hardware self-checks in `0x0801e418` (for example, ADuCM355 not answering on `huart3`) fail on boot, the STM32 sets `_reader_status = 5`.
@@ -227,6 +223,7 @@ Because the STM32 isolates the bootloader, staging slot, active slot, and config
 - **Recovery:** Power-cycle the reader completely (unplug USB and remove power for 10 s) so the ADuCM355 and sensors reset. If a hardware sensor fault keeps status at `5`, only factory SWD/DFU on PCB `801-00009_RevA` bypasses application boot.
 
 ### Scenario F: Last-resort physical PCB recovery
+Opening the enclosure voids any manufacturer warranty and carries risk of permanent hardware damage.
 If both application and bootloader stop enumerating:
 1. Open the enclosure to access PCBA `801-00009_RevA`.
 2. STM32L4 recovery: connect an ST-Link to the STM32 SWD header (`SWDIO`, `SWCLK`, `NRST`, `GND`) or assert `BOOT0` high during reset to enter the ST ROM DFU/UART bootloader (`AN2606`, USB DFU / `USART1` `0x08000000`). Read protection (`RDP` Level 1/2) may lock SWD readout; mass erase recovers the chip only if RDP Level 2 is not set.
