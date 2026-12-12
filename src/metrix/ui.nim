@@ -51,6 +51,7 @@ type
     isUsbMode: bool
     isConnecting: bool
     isUpdating: bool
+    isProbing: bool
     hasUpdateResult: bool
     gen2Verified: bool
     legacyEspBle: bool
@@ -728,10 +729,15 @@ proc maxUnlockedStep(app: UiApp): int =
 
 proc syncDisclaimerGate(app: UiApp) =
   let agreed = jsIsChecked(byId("chk-agree-disclaimer"))
-  let canFlash = agreed and app.isConnected and not app.isUpdating
+  let busy = app.isUpdating or app.isProbing or app.isConnecting
+  let canFlash = agreed and app.isConnected and not busy
   jsSetDisabled(byId("btn-flash"), not canFlash)
   jsSetDisabled(byId("btn-flash-esp-only"), not canFlash)
   jsSetDisabled(byId("btn-flash-dev"), not canFlash)
+  let canProbe = (app.isConnected or app.hasUpdateResult) and not busy
+  jsSetDisabled(byId("btn-probe"), not canProbe)
+  jsSetDisabled(byId("btn-dev-probe"), (not app.isConnected) or busy)
+  jsSetDisabled(byId("btn-step3-back"), app.isUpdating or app.isProbing)
 
 proc showWizardStep(app: UiApp; step: int) =
   let step1Ready = app.hasCompleteStm32Bundle()
@@ -747,8 +753,8 @@ proc showWizardStep(app: UiApp; step: int) =
     jsSetClass(tab, "active", i == s)
     jsSetAttr(tab, "aria-current".cstring, (if i == s: "step" else: "").cstring)
 
-  jsSetDisabled(byId("tab-step-1"), app.isUpdating)
-  jsSetDisabled(byId("tab-step-2"), app.isUpdating or not step1Ready)
+  jsSetDisabled(byId("tab-step-1"), app.isUpdating or app.isProbing)
+  jsSetDisabled(byId("tab-step-2"), app.isUpdating or app.isProbing or not step1Ready)
   jsSetDisabled(byId("tab-step-3"), not (step2Ready or app.isUpdating or app.hasUpdateResult))
   jsSetDisabled(byId("btn-step1-next"), not step1Ready)
   jsSetDisabled(byId("btn-step2-next"), not step2Ready)
@@ -978,9 +984,11 @@ proc probeDeviceInfo(app: UiApp; versionTimeoutMs: int = 8000) {.async.} =
     app.activeProto = nil
 
 proc handleProbe(app: UiApp) {.async.} =
+  if app.isUpdating or app.isProbing or app.isConnecting:
+    return
   setText("run-error", "")
-  let btn = byId("btn-probe")
-  jsSetDisabled(btn, true)
+  app.isProbing = true
+  app.showWizardStep(app.wizStep)
   try:
     if not app.isConnected and app.backend == sbNone:
       if not app.isUsbMode:
@@ -1008,7 +1016,7 @@ proc handleProbe(app: UiApp) {.async.} =
     setText("run-error", "[ProbeError] " & e.msg)
     appendLog("[ERROR:Probe] " & e.msg)
   finally:
-    jsSetDisabled(btn, false)
+    app.isProbing = false
     app.showWizardStep(app.wizStep)
     app.syncDisclaimerGate()
 
@@ -1195,6 +1203,8 @@ proc verifyEsp32AfterReboot(t: Transport; graceMs: int; timeoutMs: int = 10000):
   return ver
 
 proc handleFlash(app: UiApp; espOnly: bool = false) {.async.} =
+  if app.isUpdating or app.isProbing or app.isConnecting:
+    return
   setText("file-error", "")
   setText("run-error", "")
   setStatusLine("post-update-version", "", "")
