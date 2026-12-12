@@ -4,15 +4,11 @@
 
 This is a browser-based updater for the Aptitude Metrix Test Reader Gen 2 hardware on macOS, Windows, Linux, ChromeOS, and Android using Google Chrome or Microsoft Edge. Everything runs locally in your browser. The updater can run on Android over Bluetooth, though downloading `metrix.ipa` with `ipatool` requires a Windows, Mac, or Linux computer first. The page walks through getting `metrix.ipa` from Apple, connecting over USB-C or Bluetooth, updating the reader, and troubleshooting if anything stalls.
 
-> **Disclaimer and legal notice**
+> **Important warning**
 >
-> Do not use or rely on this software for any medical purpose or treatment decision; always follow the manufacturer's instructions and seek qualified healthcare advice for medical questions. The only manufacturer-supported way to update a Metrix Reader Gen 2 is Aptitude Medical Systems' official iOS app ([aptitudemedical.com/reader/app](https://www.aptitudemedical.com/reader/app)). If you own or can borrow an iPhone or iPad, use the official app instead.
+> Do not use or rely on this tool for medical decisions. The only manufacturer-supported way to update a Metrix Reader Gen 2 is Aptitude Medical Systems' official iOS app ([aptitudemedical.com/reader/app](https://www.aptitudemedical.com/reader/app)). Use it if you own or can borrow an iPhone or iPad.
 >
-> This is an experimental personal proof of concept provided free of charge for informational and educational use so anyone can inspect the source code. It is not affiliated with or endorsed by Aptitude Medical Systems, Inc. (Metrix® is a registered trademark of Aptitude Medical Systems, Inc.; all other trademarks belong to their respective owners.)
->
-> No vendor firmware is hosted or distributed in this repository. Only open-source code and documentation live here; you download `metrix.ipa` directly from Apple with your own Apple ID.
->
-> Provided "AS IS" without warranty under the [MIT License](LICENSE), and any part of the system can fail at any time. Using unofficial tools may void your reader's warranty, break ("brick") your device, or cause invalid or inaccurate test results. By using this software or website, you confirm you are 18 or older and agree to the full [Terms of Use and Disclaimer](TERMS.md).
+> This is a free, unofficial, open-source personal project with no warranty and is not affiliated with Aptitude Medical Systems, Inc. (Metrix® is a registered trademark of Aptitude Medical Systems, Inc.). No vendor firmware is hosted here. Using unofficial tools may void your warranty, break your reader, or cause invalid test results. By using this code or site, you confirm you are 18 or older and agree to the [Terms of Use and Disclaimer](TERMS.md) and [MIT License](LICENSE).
 
 ## Quick start (without an iPhone or iPad)
 

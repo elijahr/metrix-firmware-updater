@@ -807,9 +807,7 @@
 
       <div class="notice" style="background:var(--surface); border-left:4px solid var(--accent);" role="note">
         <strong>Official iOS app recommended:</strong>
-        The only manufacturer-supported way to update a Metrix Reader Gen 2 is Aptitude Medical Systems' official iOS app
-        (<a href="https://www.aptitudemedical.com/reader/app" target="_blank" rel="noopener">official update instructions</a>).
-        If you own or can borrow an iPhone or iPad, use the official app to keep warranty coverage and support. This experimental personal tool comes with no warranty or guaranteed outcome.
+        If you own or can borrow an iPhone or iPad, use <a href="https://www.aptitudemedical.com/reader/app" target="_blank" rel="noopener">Aptitude's official updater app</a> instead.
       </div>
 
       <nav class="wizard-tabs" aria-label="Update steps">
@@ -908,22 +906,10 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
         </p>
 
         <div id="flash-disclaimer" class="notice warn" role="note" style="display:block;">
-          <strong>Notice and risk acknowledgment:</strong>
-          Do not use this software for any medical purpose or treatment decision; always follow Aptitude Medical Systems' official instructions and seek qualified healthcare advice for medical questions.
-          Aptitude's official iOS app (<a href="https://www.aptitudemedical.com/reader/app" target="_blank" rel="noopener">aptitudemedical.com/reader/app</a>) is the only manufacturer-supported way to update your reader — use it if you own or can borrow an iPhone or iPad.
-          This experimental personal tool is provided free of charge and "AS IS" with no warranty; it is not affiliated with Aptitude Medical Systems, Inc., hosts no vendor firmware, and any part of the system can fail at any time. See the full <a href="https://github.com/elijahr/metrix-firmware-updater/blob/main/TERMS.md" target="_blank" rel="noopener">Terms of Use and Disclaimer</a>.
-          <div style="margin-top:8px;">
-            <strong>Realistic worst-case scenarios:</strong>
-            <ul style="margin:4px 0 0; padding-left:20px;">
-              <li>Permanent device failure ("bricking"): your reader could stop responding or become permanently unusable, requiring replacement at your own expense.</li>
-              <li>Voided warranty or loss of support: Aptitude Medical Systems may refuse warranty coverage, support, or replacement for a reader updated with unofficial software.</li>
-              <li>Hardware or connectivity faults: a failed or interrupted update could break Bluetooth, prevent cartridge detection, or leave the reader stuck in an error state.</li>
-              <li>Failed, invalid, or inaccurate test results: corrupted or mismatched firmware or config slots could waste test cartridges or produce invalid, false-negative, or false-positive results.</li>
-            </ul>
-          </div>
+          <strong>Before you start:</strong> Keep your reader powered and leave this tab open until the update finishes. This unofficial tool has no warranty and may void your manufacturer warranty or damage your reader (<a href="https://github.com/elijahr/metrix-firmware-updater/blob/main/TERMS.md" target="_blank" rel="noopener">Terms &amp; Disclaimer</a>).
           <label style="display:flex; align-items:flex-start; gap:8px; margin-top:10px; font-weight:600; cursor:pointer;">
-            <input id="chk-agree-disclaimer" type="checkbox" style="margin-top:3px; flex-shrink:0;">
-            <span>I am 18 or older and agree to the Terms of Use and Disclaimer: this is a free, unofficial experimental tool with no warranty, it is not for medical decisions, using it may void my reader's warranty, and I accept all risk if my reader malfunctions, breaks, or produces invalid or inaccurate results.</span>
+            <input id="chk-agree-disclaimer" type="checkbox" style="margin-top:2px; flex-shrink:0;">
+            <span>I accept the risks in the Terms of Use and want to update my Gen 2 reader.</span>
           </label>
         </div>
 
