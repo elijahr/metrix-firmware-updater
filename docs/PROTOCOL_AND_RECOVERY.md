@@ -1,6 +1,6 @@
 # Metrix Reader Gen 2 protocol, firmware slots, and recovery notes
 
-> These are informal interoperability observations and recovery notes for the Metrix Reader Gen 2. This is not an official technical manual, is not affiliated with or endorsed by Aptitude Medical Systems, Inc., may contain inaccuracies or become outdated with future hardware or firmware revisions, and is provided "AS IS" with no warranty for informational reference only. Metrix® is a registered trademark of Aptitude Medical Systems, Inc.
+> These are informal interoperability observations and recovery notes for the Metrix Reader Gen 2. This is not an official technical manual, is not affiliated with or endorsed by Aptitude Medical Systems, Inc., may contain inaccuracies or become outdated with future hardware or firmware revisions, and is provided "AS IS" with no warranty for informational reference only. Metrix® is a registered trademark of Aptitude Medical Systems, Inc. See the [Terms of Use and Disclaimer](../TERMS.md).
 
 ## 1. Multi-processor architecture and firmware slots
 

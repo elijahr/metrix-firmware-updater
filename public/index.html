@@ -685,6 +685,22 @@
       flex-wrap: wrap;
       gap: 12px;
     }
+
+    /* Blocking Startup Terms Gate Modal (Option A) */
+    #terms-gate-modal {
+      position: fixed; inset: 0; background: rgba(0, 0, 0, 0.78);
+      display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 200;
+    }
+    #terms-gate-modal[hidden] { display: none; }
+    #terms-gate-box {
+      background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      border-radius: 12px; padding: 22px; max-width: 560px; width: 100%;
+      max-height: 90vh; overflow-y: auto; font-size: 0.9rem; line-height: 1.5;
+    }
+    #terms-gate-box h2 {
+      margin: 0 0 10px; font-size: 1.25rem; color: var(--err);
+    }
+    #terms-gate-box p { margin: 0 0 10px; }
   </style>
 </head>
 <body>
@@ -804,9 +820,9 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
 
         <div id="flash-disclaimer" class="notice warn" role="note" style="display:block;">
           <strong>Notice and risk acknowledgment:</strong>
-          Aptitude Medical Systems' official iOS app (<a href="https://www.aptitudemedical.com/reader/app" target="_blank" rel="noopener">aptitudemedical.com/reader/app</a>) is the only manufacturer-supported way to update your reader. If you rely on manufacturer warranty, support, or guaranteed operation, use the official iOS app instead.
-          This experimental tool was created for personal use and shared in case others find it useful. It is not affiliated with, endorsed by, or supported by Aptitude Medical Systems, Inc., and no vendor firmware is supplied or hosted by this site.
-          No warranty is provided, outcomes are not guaranteed, and using this tool may void your reader's manufacturer warranty. You accept all risk and agree that the author and contributors are not responsible or liable for any damage or loss. Not a medical device.
+          Do not use this software for any medical purpose or treatment decision; always follow Aptitude Medical Systems' official instructions and seek qualified healthcare advice for medical questions.
+          Aptitude's official iOS app (<a href="https://www.aptitudemedical.com/reader/app" target="_blank" rel="noopener">aptitudemedical.com/reader/app</a>) is the only manufacturer-supported way to update your reader — use it if you own or can borrow an iPhone or iPad.
+          This experimental personal tool is provided free of charge and "AS IS" with no warranty; it is not affiliated with Aptitude Medical Systems, Inc., hosts no vendor firmware, and any part of the system can fail at any time. See the full <a href="https://github.com/elijahr/metrix-firmware-updater/blob/main/TERMS.md" target="_blank" rel="noopener">Terms of Use and Disclaimer</a>.
           <div style="margin-top:8px;">
             <strong>Realistic worst-case scenarios:</strong>
             <ul style="margin:4px 0 0; padding-left:20px;">
@@ -818,7 +834,7 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
           </div>
           <label style="display:flex; align-items:flex-start; gap:8px; margin-top:10px; font-weight:600; cursor:pointer;">
             <input id="chk-agree-disclaimer" type="checkbox" style="margin-top:3px; flex-shrink:0;">
-            <span>I understand and agree that this is an unofficial, experimental tool created for personal use with no warranty or guaranteed outcome, that using it may void my device's warranty, and that I accept full responsibility if my reader malfunctions, breaks, or produces invalid or inaccurate results.</span>
+            <span>I am 18 or older and agree to the Terms of Use and Disclaimer: this is a free, unofficial experimental tool with no warranty, it is not for medical decisions, using it may void my reader's warranty, and I accept all risk if my reader malfunctions, breaks, or produces invalid or inaccurate results.</span>
           </label>
         </div>
 
@@ -1165,9 +1181,28 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
       </div><!-- /#view-emulator -->
     </main>
     <footer class="hint site-footer">
-      <span>Unofficial open-source project &middot; Not affiliated with Aptitude Medical Systems, Inc. &middot; Metrix&reg; is a registered trademark of Aptitude Medical Systems, Inc. &middot; No vendor firmware hosted &middot; Provided "AS IS" with no warranty under the <a href="https://github.com/elijahr/metrix-firmware-updater/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a> &middot; <a href="https://github.com/elijahr/metrix-firmware-updater" target="_blank" rel="noopener">Source on GitHub</a></span>
+      <span>Unofficial open-source project &middot; Not affiliated with Aptitude Medical Systems, Inc. &middot; Metrix&reg; is a registered trademark of Aptitude Medical Systems, Inc. &middot; No vendor firmware hosted &middot; Provided "AS IS" with no warranty under the <a href="https://github.com/elijahr/metrix-firmware-updater/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a> &middot; <a href="https://github.com/elijahr/metrix-firmware-updater/blob/main/TERMS.md" target="_blank" rel="noopener">Terms &amp; Disclaimer</a> &middot; <a href="https://github.com/elijahr/metrix-firmware-updater" target="_blank" rel="noopener">Source on GitHub</a></span>
       <a href="https://ko-fi.com/axiomantic" target="_blank" rel="noopener" style="display:inline-flex; line-height:0;"><img src="https://img.shields.io/badge/Buy%20me%20a%20root%20beer-Ko--fi-7b3f00?style=for-the-badge&logo=ko-fi&logoColor=white" alt="Buy me a root beer on Ko-fi" height="28" style="border-radius:4px;"></a>
     </footer>
+  </div>
+
+  <div id="terms-gate-modal" role="dialog" aria-modal="true" aria-labelledby="terms-gate-title">
+    <div id="terms-gate-box">
+      <h2 id="terms-gate-title">Important Warning</h2>
+      <p><strong>Do NOT use or rely on this software or any associated materials for any medical purpose, diagnosis, or treatment decision, or as a substitute for professional healthcare judgment.</strong> Always seek the advice of a qualified healthcare professional for any medical questions.</p>
+      <p>Always follow the device manufacturer's official instructions. The only manufacturer-supported way to update a Metrix Reader Gen 2 is Aptitude Medical Systems' official iOS app (<a href="https://www.aptitudemedical.com/reader/app" target="_blank" rel="noopener">aptitudemedical.com/reader/app</a>). If you own or can borrow an iPhone or iPad, use the official app instead.</p>
+      <p>This software is provided free of charge for informational, educational, and personal proof-of-concept purposes. Its source code is published open-source for you to inspect and evaluate. Any voluntary tips do not purchase software, support, or a warranty.</p>
+      <p>No claims are made about fitness for any purpose, everything is provided "AS IS" with no warranty, and any part of the system can fail at any time. Using unofficial software may void your device's warranty, permanently break ("brick") your reader, or cause invalid or inaccurate test results. Your use is completely at your own risk.</p>
+      <p>This project is not associated with or endorsed by Aptitude Medical Systems, Inc. Metrix&reg; is a registered trademark of Aptitude Medical Systems, Inc.; all other trademarks belong to their respective owners. No vendor firmware is hosted here.</p>
+      <p>By using this software or website, you confirm that you are 18 years of age or older and agree to the full <a href="https://github.com/elijahr/metrix-firmware-updater/blob/main/TERMS.md" target="_blank" rel="noopener">Terms of Use and Disclaimer</a>.</p>
+      <label style="display:flex; align-items:flex-start; gap:8px; margin:12px 0; font-weight:600; cursor:pointer;">
+        <input id="chk-terms-gate" type="checkbox" style="margin-top:3px; flex-shrink:0;">
+        <span>I am 18 or older, and I have read, understood, and agree to these warnings and the Terms of Use.</span>
+      </label>
+      <div class="actions" style="margin-bottom:0;">
+        <button id="btn-terms-gate-agree" type="button" class="primary" disabled>I Agree</button>
+      </div>
+    </div>
   </div>
 
   <div id="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title">

@@ -6,13 +6,13 @@ This is a browser-based updater for the Aptitude Metrix Test Reader Gen 2 hardwa
 
 > **Disclaimer and legal notice**
 >
-> The only manufacturer-supported way to update a Metrix Reader Gen 2 is Aptitude Medical Systems' official iOS app ([aptitudemedical.com/reader/app](https://www.aptitudemedical.com/reader/app)). If you own or can borrow an iPhone or iPad, use the official app to keep warranty coverage, support, and validated operation.
+> Do not use or rely on this software for any medical purpose or treatment decision; always follow the manufacturer's instructions and seek qualified healthcare advice for medical questions. The only manufacturer-supported way to update a Metrix Reader Gen 2 is Aptitude Medical Systems' official iOS app ([aptitudemedical.com/reader/app](https://www.aptitudemedical.com/reader/app)). If you own or can borrow an iPhone or iPad, use the official app instead.
 >
-> This is an experimental personal project shared in case others find it useful. Outcomes are not guaranteed, and it is not affiliated with or endorsed by Aptitude Medical Systems, Inc. (Metrix® is a registered trademark of Aptitude Medical Systems, Inc.; all other trademarks belong to their respective owners.)
+> This is an experimental personal proof of concept provided free of charge for informational and educational use so anyone can inspect the source code. It is not affiliated with or endorsed by Aptitude Medical Systems, Inc. (Metrix® is a registered trademark of Aptitude Medical Systems, Inc.; all other trademarks belong to their respective owners.)
 >
-> No vendor firmware is hosted or distributed in this repository. Only open-source updater code and documentation live here; you download `metrix.ipa` directly from Apple with your own Apple ID.
+> No vendor firmware is hosted or distributed in this repository. Only open-source code and documentation live here; you download `metrix.ipa` directly from Apple with your own Apple ID.
 >
-> Provided "AS IS" without warranty under the [MIT License and Supplemental Rider](LICENSE). Using unofficial tools may void your reader's manufacturer warranty, and the author is not liable for any damage or loss. Realistic worst-case scenarios include permanent device failure ("bricking"), voided warranty or support, hardware or Bluetooth faults, and failed, invalid, or inaccurate test results. Not a medical device.
+> Provided "AS IS" without warranty under the [MIT License](LICENSE), and any part of the system can fail at any time. Using unofficial tools may void your reader's warranty, break ("brick") your device, or cause invalid or inaccurate test results. By using this software or website, you confirm you are 18 or older and agree to the full [Terms of Use and Disclaimer](TERMS.md).
 
 ## Quick start (without an iPhone or iPad)
 

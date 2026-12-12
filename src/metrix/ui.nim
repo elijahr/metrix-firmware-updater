@@ -1948,6 +1948,13 @@ proc startUi*(t: WebBleTransport) =
     byId("chk-agree-disclaimer").addEventListener("change".cstring, proc(ev: Event) =
       app.syncDisclaimerGate())
   app.syncDisclaimerGate()
+  if byId("chk-terms-gate") != nil and byId("btn-terms-gate-agree") != nil:
+    jsSetDisabled(byId("btn-terms-gate-agree"), not jsIsChecked(byId("chk-terms-gate")))
+    byId("chk-terms-gate").addEventListener("change".cstring, proc(ev: Event) =
+      jsSetDisabled(byId("btn-terms-gate-agree"), not jsIsChecked(byId("chk-terms-gate"))))
+    byId("btn-terms-gate-agree").addEventListener("click".cstring, proc(ev: Event) =
+      if jsIsChecked(byId("chk-terms-gate")):
+        jsSetHidden(byId("terms-gate-modal"), true))
   if byId("sim-cartridge") != nil:
     byId("sim-cartridge").addEventListener("change".cstring, proc(ev: Event) =
       app.updateCartridgeVisual())
