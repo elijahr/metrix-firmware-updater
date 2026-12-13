@@ -829,22 +829,13 @@
       <section id="wiz-step-1" class="wizard-panel" aria-labelledby="wiz-step-1-heading">
         <h2 id="wiz-step-1-heading" tabindex="-1">Get the official firmware file</h2>
         <p class="lead">
-          Select the official <code>.ipa</code> file, or select the <code>.bin</code> files.
-          Everything runs locally in your browser and is checked before touching your reader.
+          This site does not host Aptitude's firmware. Download the official <code>metrix.ipa</code> file from Apple below, then load it here. Everything runs locally in your browser and is verified before touching your reader.
         </p>
         <p class="hint" style="margin:-12px 0 18px;">
           Takes about 5 to 15 minutes. You can pause between steps at any time. Nothing is written to your reader until you click Start Update in Step 3.
         </p>
 
-        <div class="actions">
-          <span class="file-btn-wrap">
-            <label for="file-bundle" class="file-btn">Choose Firmware File (.ipa or .bin)</label>
-            <input id="file-bundle" class="sr-only" type="file" accept=".ipa,.zip,.bin" multiple>
-          </span>
-        </div>
-        <div id="bundle-status" class="status-line" aria-live="polite"></div>
-
-        <h3 style="font-size:1.05rem; margin:24px 0 8px;">Don't have the firmware file yet?</h3>
+        <h3 style="font-size:1.05rem; margin:20px 0 8px;">How to download <code>metrix.ipa</code> from Apple</h3>
         <p class="hint" style="margin:0 0 10px;">
           <strong>On Android?</strong> This updater can run in Chrome on Android over Bluetooth, but downloading <code>metrix.ipa</code> with <code>ipatool</code> requires a Windows, Mac, or Linux computer first (copy <code>metrix.ipa</code> to your Android device afterward).
         </p>
@@ -861,7 +852,16 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
             </div>
             <span class="hint">If you run into trouble signing in with <code>ipatool</code>, search the <a href="https://github.com/majd/ipatool/issues" target="_blank" rel="noopener">ipatool GitHub issues</a> for similar errors and workarounds.</span>
           </li>
-          <li>Click Choose Firmware File (.ipa or .bin) above and select <code>metrix.ipa</code>.</li>
+          <li>
+            Load <code>metrix.ipa</code> (or extracted <code>.bin</code> files) into the updater:
+            <div class="actions" style="margin:10px 0 6px;">
+              <span class="file-btn-wrap">
+                <label for="file-bundle" class="file-btn">Choose Firmware File (.ipa or .bin)</label>
+                <input id="file-bundle" class="sr-only" type="file" accept=".ipa,.zip,.bin" multiple>
+              </span>
+            </div>
+            <div id="bundle-status" class="status-line" aria-live="polite"></div>
+          </li>
         </ol>
 
         <div class="wiz-nav">
