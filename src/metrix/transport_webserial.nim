@@ -19,7 +19,16 @@ type WebSerialTransport* = ref object of Transport
 var navigator {.importc, nodecl.}: JsObject
 
 proc jsHasSerial(): bool {.importjs: "Boolean(typeof navigator !== 'undefined' && navigator.serial)".}
-proc jsRequestPort(ser: JsObject; opts: JsObject): Future[JsObject] {.importjs: "#.requestPort(#)".}
+proc jsRequestUsbSerialPort(ser: JsObject): Future[JsObject] {.importjs: """
+  #.requestPort({
+    filters: [
+      { usbVendorId: 0x1a86 },
+      { usbVendorId: 0x10c4 },
+      { usbVendorId: 0x0403 },
+      { usbVendorId: 0x067b }
+    ]
+  })
+""".}
 proc jsNewUint8Array(len: int): JsObject {.importjs: "(new Uint8Array(#))".}
 proc jsSetByte(arr: JsObject; idx: int; val: byte) {.importjs: "#[#] = #".}
 proc jsUint8Len(arr: JsObject): int {.importjs: "#.length".}
@@ -175,8 +184,9 @@ proc doRequestDevice(t: WebSerialTransport): Future[void] {.async.} =
   if not jsHasSerial():
     raise newException(TransportError, "Web Serial is not available in this browser (requires Chrome/Edge)")
   try:
-    # Allow any USB-Serial adapter (e.g. WCH CH340 0x1A86:0x7523, CP210x, FTDI).
-    t.port = await jsRequestPort(navigator["serial"], newJsObject())
+    # Filter to USB-to-UART bridge chips (WCH CH340, CP210x, FTDI, Prolific)
+    # so Bluetooth headsets and debug consoles do not clutter the browser chooser.
+    t.port = await jsRequestUsbSerialPort(navigator["serial"])
   except:
     raise newException(TransportError, "Serial port selection failed: " & getCurrentExceptionMsg())
   let self = t

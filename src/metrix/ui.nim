@@ -1098,7 +1098,7 @@ proc handleProbe(app: UiApp) {.async.} =
         setText("conn-status", "BLE: " & (if nm.len > 0: nm else: "Metrix Reader"))
       else:
         appendLog("[USB] Opening browser serial port chooser to reconnect...")
-        setStatusLine("post-update-version", "Select USB Serial / CH340 in the port chooser...", "")
+        setStatusLine("post-update-version", "Select the USB Serial entry in the port chooser...", "")
         await app.usb.requestDevice()
         await app.usb.connect()
         app.active = app.usb
@@ -1207,7 +1207,7 @@ proc handleConnectUsb(app: UiApp) {.async.} =
   setConnectButtonsDisabled(true)
   try:
     await disconnectActiveIfNeeded(app)
-    appendLog("[USB] Opening browser serial port chooser (select USB Serial / CH340)...")
+    appendLog("[USB] Opening browser serial port chooser (select USB Serial)...")
     await app.usb.requestDevice()
     appendLog("[USB] Probing STM32 USART2 (460800 -> 115200 8N1)...")
     await app.usb.connect()
