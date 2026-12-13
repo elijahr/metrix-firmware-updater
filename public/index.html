@@ -452,6 +452,7 @@
     .ver-verdict.ok { background: var(--ok-bg); color: var(--ok); }
     .ver-verdict.warn { background: var(--warn-bg); color: var(--warn); }
     .ver-verdict.err { background: var(--err-bg); color: var(--err); }
+    .ver-verdict.info { background: var(--surface-alt); color: var(--text); }
     .version-table {
       width: 100%;
       border-collapse: collapse;
@@ -994,7 +995,9 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
 
         <div class="wiz-nav">
           <button id="btn-step2-back" type="button" class="ghost"><span aria-hidden="true">&larr;</span> Back</button>
-          <button id="btn-step2-next" type="button" class="primary">Continue to Update <span aria-hidden="true">&rarr;</span></button>
+          <span id="btn-step2-next-wrap" style="display:inline-block;">
+            <button id="btn-step2-next" type="button" class="primary">Continue to Update <span aria-hidden="true">&rarr;</span></button>
+          </span>
         </div>
       </section>
 

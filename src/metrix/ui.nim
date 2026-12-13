@@ -790,19 +790,6 @@ proc hasCompleteStm32Bundle(app: UiApp): bool =
     app.synthAssay.len == Stm32ConfigSize and
     app.synthApp.len == Stm32AppSize
 
-proc isAtLeastV2(v: string): bool =
-  var s = v.strip()
-  if s.len > 0 and (s[0] == 'v' or s[0] == 'V'):
-    s = s[1 .. ^1]
-  let dot = s.find('.')
-  let majorStr = if dot >= 0: s[0 ..< dot] else: s
-  if majorStr.len == 0:
-    return false
-  try:
-    result = parseInt(majorStr) >= 2
-  except CatchableError:
-    result = false
-
 proc slotsMatchSelectedTargets(app: UiApp): bool =
   if app.targetAppVer.len == 0 or app.lastMcu.len == 0:
     return false
@@ -830,11 +817,9 @@ proc slotBadge(installed, target: string; hasBundle, pendingBle: bool): (string,
     return ("Pending", "muted")
   if hasBundle and target.len > 0:
     if installed == target: ("Up to date", "ok")
-    else: ("Update needed", "warn")
-  elif isAtLeastV2(installed):
-    ("v2.0+ installed", "ok")
+    else: ("Update available", "warn")
   else:
-    ("Update needed", "warn")
+    ("Installed", "muted")
 
 proc renderSlotRow(name, desc, installed, inFile, badgeText, badgeKind: string; showInFile: bool): string =
   result =
@@ -863,19 +848,16 @@ proc renderVersionListInto(id: string; app: UiApp) =
       ("warn", "Bluetooth update needed first (for wireless updates). Your reader has older Bluetooth firmware. Continue to Step 3 to update Bluetooth first, or switch to a USB-C cable to update the main firmware directly.")
     elif hasBundle and app.slotsMatchSelectedTargets():
       if not app.isUsbMode and app.lastEsp.len > 0 and app.targetEspVer.len > 0 and app.lastEsp != app.targetEspVer:
-        ("ok", "No update needed for new Covid-19 tests. Main firmware and test configs already match the loaded file (" & app.targetAppVer & "). Only the optional Bluetooth radio has a newer version (" & app.targetEspVer & ").")
+        ("ok", "Main firmware and test configs are up to date (" & app.targetAppVer & "). Only the optional Bluetooth radio has a newer version (" & app.targetEspVer & ").")
       elif app.isUsbMode:
-        ("ok", "Up to date — no update needed. Main firmware and test configs already match the loaded file (" & app.targetAppVer & "). Bluetooth radio is not checked over USB-C and is not needed to run tests.")
+        ("ok", "Up to date — no update needed. Your main firmware and test configs match the loaded file (" & app.targetAppVer & "). Bluetooth radio version is only checked over Bluetooth and is not needed to run tests.")
       else:
-        ("ok", "Up to date — no update needed. Every component on your reader already matches the loaded firmware file (" & app.targetAppVer & ").")
+        ("ok", "Up to date — no update needed. Every component on your reader matches the loaded firmware file (" & app.targetAppVer & ").")
     elif hasBundle:
       let fileVer = if app.targetAppVer.len > 0: app.targetAppVer else: "the loaded file"
-      ("warn", "Update needed for new Covid-19 tests. Your reader is on " & app.lastMcu & ", and the loaded file has " & fileVer & ". Continue to Step 3 to update.")
+      ("warn", "Update available. Your reader is on " & app.lastMcu & ", and the loaded firmware file has " & fileVer & ". Continue to Step 3 to update.")
     else:
-      if isAtLeastV2(app.lastMcu):
-        ("ok", "Looks up to date (" & app.lastMcu & ") — you likely do not need an update. Readers on v2.0.0+ already support the new Covid-19 tests. Load metrix.ipa in Step 1 only if you want to check against a newer release.")
-      else:
-        ("warn", "Update needed for new Covid-19 tests. Your reader is on " & app.lastMcu & " (older than v2.0.0). Go back to Step 1 to download and load metrix.ipa.")
+      ("info", "Current firmware read (" & app.lastMcu & "). Go back to Step 1 and load the latest metrix.ipa from Apple to see whether an update is available.")
 
   let (mcuBadge, mcuKind) = slotBadge(app.lastMcu, app.targetAppVer, hasBundle, pendingBle)
   let (chipBadge, chipKind) = slotBadge(app.lastChip, app.targetChipVer, hasBundle, pendingBle)
@@ -889,7 +871,7 @@ proc renderVersionListInto(id: string; app: UiApp) =
   let espInFile = if app.targetEspVer.len > 0: app.targetEspVer else: "—"
   let (espBadge, espKind) =
     if app.legacyEspBle: ("Update first (BLE)", "warn")
-    elif app.isUsbMode: ("Not needed on USB-C", "muted")
+    elif app.isUsbMode: ("Not checked on USB-C", "muted")
     elif app.lastEsp.len > 0 and app.targetEspVer.len > 0 and app.lastEsp == app.targetEspVer: ("Up to date", "ok")
     elif app.lastEsp.len > 0 and app.targetEspVer.len > 0 and app.lastEsp != app.targetEspVer: ("Optional update", "warn")
     elif app.lastEsp.len > 0 and not hasBundle: ("Installed", "muted")
@@ -904,19 +886,19 @@ proc renderVersionListInto(id: string; app: UiApp) =
   let rowsHtml =
     renderSlotRow(
       "Main Firmware (MCU)",
-      "Runs the reader hardware and tests. Needed for the new Covid-19 tests.",
+      "Runs the reader hardware, heaters, and sensors. Needed when new firmware is required for tests.",
       app.lastMcu,
       (if app.targetAppVer.len > 0: app.targetAppVer else: "—"),
       mcuBadge, mcuKind, hasBundle) &
     renderSlotRow(
       "Test Types (Chip Config)",
-      "Lists which test cartridges the reader recognizes. Needed for the new Covid-19 tests.",
+      "Lists which test cartridges the reader recognizes. Needed for newly released tests.",
       app.lastChip,
       (if app.targetChipVer.len > 0: app.targetChipVer else: "—"),
       chipBadge, chipKind, hasBundle) &
     renderSlotRow(
       "Test Procedures (Assay Manager)",
-      "Controls temperature steps and timing for each test. Needed for the new Covid-19 tests.",
+      "Controls temperature steps and timing for each test. Needed for newly released tests.",
       app.lastAssay,
       (if app.targetAssayVer.len > 0: app.targetAssayVer else: "—"),
       assayBadge, assayKind, hasBundle) &
@@ -985,6 +967,11 @@ proc showWizardStep(app: UiApp; step: int; focusHeading = false) =
   jsSetDisabled(byId("tab-step-3"), not (step2Ready or app.isUpdating or app.hasUpdateResult))
   jsSetDisabled(byId("btn-step1-next"), not step1Ready)
   jsSetDisabled(byId("btn-step2-next"), not step2Ready)
+  let step2NextTip =
+    if not step1Ready: "Go back to Step 1 to load the firmware file (metrix.ipa) first"
+    elif not step2Ready: "Connect your reader first"
+    else: ""
+  jsSetAttr(byId("btn-step2-next-wrap"), "title".cstring, step2NextTip.cstring)
 
   if s == 2 and not app.isConnecting:
     setConnectButtonsDisabled(false)
@@ -1129,8 +1116,8 @@ proc probeDeviceInfo(app: UiApp; versionTimeoutMs: int = 8000) {.async.} =
     except TimeoutError as e:
       if not app.isConnected:
         raise e
-      bleNeededRetry = true
-      appendLog("[BLE] Retrying version check...")
+      bleNeededRetry = not app.isUsbMode
+      appendLog((if app.isUsbMode: "[USB]" else: "[BLE]") & " Retrying version check...")
       await sleepMs(500)
       await proto.flushRx()
       try:
@@ -1210,12 +1197,9 @@ proc probeDeviceInfo(app: UiApp; versionTimeoutMs: int = 8000) {.async.} =
         if app.slotsMatchSelectedTargets():
           "Connected to Metrix Reader Gen 2 (" & sn & ") — already up to date"
         else:
-          "Connected to Metrix Reader Gen 2 (" & sn & ") — update needed (see table below)"
+          "Connected to Metrix Reader Gen 2 (" & sn & ") — update available (see table below)"
       else:
-        if isAtLeastV2(app.lastMcu):
-          "Connected to Metrix Reader Gen 2 (" & sn & ") — looks up to date (" & mcu & ")"
-        else:
-          "Connected to Metrix Reader Gen 2 (" & sn & ") — update needed (go back to Step 1 to load metrix.ipa)"
+        "Connected to Metrix Reader Gen 2 (" & sn & ") — current firmware: " & mcu & " (load metrix.ipa in Step 1 to check for updates)"
     setStatusLine("device-info", friendly, if app.gen2Verified: "ok" else: "err")
     var postSummary = "Device reports: Reader " & sn & " — MCU: " & mcu &
                       " · Chip: " & chip & " · Assay: " & assay
