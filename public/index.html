@@ -441,6 +441,90 @@
     }
     .version-row:first-of-type { border-top: none; }
     .version-val { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 600; }
+    .ver-verdict {
+      padding: 10px 12px;
+      border-radius: 6px;
+      margin-bottom: 10px;
+      font-size: 0.95rem;
+      line-height: 1.5;
+      font-weight: 500;
+    }
+    .ver-verdict.ok { background: var(--ok-bg); color: var(--ok); }
+    .ver-verdict.warn { background: var(--warn-bg); color: var(--warn); }
+    .ver-verdict.err { background: var(--err-bg); color: var(--err); }
+    .version-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 4px;
+    }
+    .version-table th, .version-table td {
+      padding: 8px 6px;
+      border-top: 1px dashed var(--border);
+      text-align: left;
+      vertical-align: top;
+    }
+    .version-table tbody tr:first-child th,
+    .version-table tbody tr:first-child td { border-top: none; }
+    .version-table thead th {
+      border-top: none;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      padding-top: 2px;
+      padding-bottom: 6px;
+    }
+    .ver-name { font-weight: 600; display: block; }
+    .ver-desc {
+      display: block;
+      font-size: 0.82rem;
+      font-weight: 400;
+      color: var(--muted);
+      margin-top: 2px;
+      line-height: 1.4;
+    }
+    .ver-badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .ver-badge.ok { background: var(--ok-bg); color: var(--ok); }
+    .ver-badge.warn { background: var(--warn-bg); color: var(--warn); }
+    .ver-badge.muted { background: var(--surface-alt); color: var(--muted); }
+    @media (max-width: 640px) {
+      .version-table thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+      }
+      .version-table tr {
+        display: block;
+        padding: 8px 0;
+        border-top: 1px dashed var(--border);
+      }
+      .version-table tbody tr:first-child { border-top: none; }
+      .version-table th, .version-table td {
+        display: block;
+        border-top: none;
+        padding: 2px 0;
+      }
+      .version-table td[data-label]::before {
+        content: attr(data-label) ": ";
+        color: var(--muted);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        font-weight: 500;
+      }
+    }
 
     .pill {
       display: inline-block;
@@ -834,6 +918,10 @@
         <p class="hint" style="margin:-12px 0 18px;">
           Takes about 5 to 15 minutes. You can pause between steps at any time. Nothing is written to your reader until you click Start Update in Step 3.
         </p>
+        <div class="notice" style="margin:0 0 18px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
+          <span><strong>Not sure if you need an update?</strong> Connect your reader first to check its current firmware before downloading anything.</span>
+          <button id="btn-check-version-first" type="button" class="secondary small">Check My Reader First</button>
+        </div>
 
         <h3 style="font-size:1.05rem; margin:20px 0 8px;">How to download <code>metrix.ipa</code> from Apple</h3>
         <p class="hint" style="margin:0 0 10px;">
