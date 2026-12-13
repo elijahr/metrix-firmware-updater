@@ -850,7 +850,19 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
               <button id="btn-copy-ipatool" type="button" class="secondary small">Copy Commands</button>
               <span id="copy-ipatool-status" class="hint" aria-live="polite"></span>
             </div>
-            <span class="hint">If you run into trouble signing in with <code>ipatool</code>, search the <a href="https://github.com/majd/ipatool/issues" target="_blank" rel="noopener">ipatool GitHub issues</a> for similar errors and workarounds.</span>
+            <span class="hint"><code>ipatool auth login</code> can be finicky and may take a few attempts. If it fails, open the troubleshooting tips below or search <a href="https://github.com/majd/ipatool/issues?q=auth+login" target="_blank" rel="noopener">ipatool's auth login GitHub issues</a>.</span>
+            <details class="quiet" style="margin:8px 0 4px;">
+              <summary>Trouble signing in with <code>ipatool</code>?</summary>
+              <div class="quiet-body hint">
+                <ul style="margin:0; padding-left:20px;">
+                  <li><strong>Retry 2 to 3 times:</strong> Apple's sign-in servers sometimes return temporary errors or blank responses on the first attempt.</li>
+                  <li><strong>2FA code failed or gave "something went wrong":</strong> Wait for a fresh 6-digit code and enter it quickly; mistyped or expired codes often return vague errors.</li>
+                  <li><strong>Check the exact error:</strong> Run <code>ipatool auth login --verbose</code> to see the full error, then search for it in <a href="https://github.com/majd/ipatool/issues?q=auth+login" target="_blank" rel="noopener">ipatool GitHub issues</a>.</li>
+                  <li><strong>Token expired right after login:</strong> Run <code>ipatool auth revoke</code>, then run <code>ipatool auth login</code> again.</li>
+                  <li><strong>New Apple ID or old <code>ipatool</code>:</strong> Make sure you have signed in once to iTunes, Apple Music, or Apple TV to accept Apple's store terms, and that you installed the latest <a href="https://github.com/majd/ipatool/releases" target="_blank" rel="noopener">ipatool release</a>.</li>
+                </ul>
+              </div>
+            </details>
           </li>
           <li>
             Load <code>metrix.ipa</code> (or extracted <code>.bin</code> files) into the updater:
