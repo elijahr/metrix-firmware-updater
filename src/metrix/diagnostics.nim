@@ -41,6 +41,22 @@ proc scrubReaderSerials(s: string): string =
         result.add("xxxxxx")
         i += 14
         continue
+    if i + 12 <= s.len and s[i] == 'R' and isAsciiDigit(s[i + 1]) and
+       (i == 0 or not isAsciiAlnum(s[i - 1])):
+      var j = i + 1
+      var digits = 0
+      var uppersAfterR = 0
+      while j < s.len and (j - i) < 18 and (isAsciiDigit(s[j]) or isAsciiUpper(s[j])):
+        if isAsciiDigit(s[j]): inc digits
+        else: inc uppersAfterR
+        inc j
+      if (j - i) in 12 .. 18 and (j == s.len or not isAsciiAlnum(s[j])) and
+         digits >= 6 and uppersAfterR >= 1:
+        result.add('R')
+        result.add(s[i + 1])
+        result.add("xxxxxxxxxxxx")
+        i = j
+        continue
     result.add(s[i])
     inc i
 

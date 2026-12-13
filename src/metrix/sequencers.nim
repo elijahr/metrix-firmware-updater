@@ -64,6 +64,7 @@ proc pollVersion(ctx: UpdateContext; oldV: string): Future[string] {.async.} =
   let deadline = nowMs() + float(ctx.tVersionPoll)
   while nowMs() < deadline:
     var needCycle = false
+    var needBleReconnect = false
     try:
       if ctx.transport.isSerial():
         await ctx.protocol.enableDebugMode(min(400, ctx.tVersionStep))
@@ -71,9 +72,21 @@ proc pollVersion(ctx: UpdateContext; oldV: string): Future[string] {.async.} =
       let s = v{"mcu_firmware_version"}.getStr
       if s.len > 0 and ((ctx.expectedVersion.len > 0 and s == ctx.expectedVersion) or
                         s != oldV or (ctx.expectedVersion.len == 0 and not oldV.startsWith("v1."))): return s
+    except TransportError:
+      if ctx.transport.isSerial():
+        needCycle = true
+      else:
+        needBleReconnect = true
     except CatchableError:
       needCycle = true
-    if needCycle:
+    if needBleReconnect:
+      await sleepMs(min(1500, ctx.tVersionStep))
+      try:
+        await ctx.transport.connect()
+        await ctx.protocol.start()
+      except CatchableError:
+        discard
+    elif needCycle:
       await ctx.transport.cycleBaud()
       await sleepMs(min(200, ctx.tVersionStep))
     else:

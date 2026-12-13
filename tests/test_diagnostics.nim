@@ -33,6 +33,10 @@ suite "diagnostics scrubber and issue report":
     check cleaned.contains("C:\\Users\\<redacted>\\Desktop\\metrix.ipa")
     check cleaned.contains("<redacted-email>")
     check cleaned.contains("v2.0.0-gen2.2")
+    let newSn = scrubDiagnostics("<= ^R21112BS001910/v1.1.2/2.2.0/^\n")
+    check not newSn.contains("R21112BS001910")
+    check not newSn.contains("001910")
+    check newSn.contains("R2xxxxxxxxxxxx")
 
   test "buildIssueReport tail-trims long logs when maxLogChars is set":
     var longLog = ""

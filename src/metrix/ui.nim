@@ -170,6 +170,35 @@ proc jsTrackEvent(path, title: cstring) {.importjs: """
     } catch (e) {}
   })(#, #)
 """.}
+
+proc sanitizeFwTag(v: string): string =
+  let s = v.strip().toLowerAscii()
+  if s.len == 0 or s.len > 10:
+    return "other"
+  let norm = if s[0] == 'v': s else: "v" & s
+  if norm.len > 10 or norm.len < 2:
+    return "other"
+  var hasDigit = false
+  for i in 1 ..< norm.len:
+    let ch = norm[i]
+    if ch in {'0'..'9'}:
+      hasDigit = true
+    elif ch != '.':
+      return "other"
+  if hasDigit: norm else: "other"
+
+proc classifyConnectBleFail(msg: string): string =
+  let m = msg.toLowerAscii()
+  if "timeout" in m or "timed out" in m: "timeout"
+  elif "pairing" in m or "disconnected" in m: "pairing"
+  elif "gatt" in m or "bluetooth" in m: "gatt"
+  else: "other"
+
+proc classifyConnectUsbFail(msg: string): string =
+  let m = msg.toLowerAscii()
+  if "probe" in m or "timeout" in m or "baud" in m: "probe"
+  elif "open" in m or "serial" in m or "port" in m or "permission" in m or "access" in m: "open"
+  else: "other"
 proc jsCopyToClipboard(txt: cstring): Future[bool] {.importjs: """
   (async function(t){
     try {
@@ -1111,6 +1140,9 @@ proc handleProbe(app: UiApp) {.async.} =
         setText("conn-status", "USB-C: " & label & " @ " & $app.usb.baudRate & " baud")
     await app.probeDeviceInfo()
   except CatchableError as e:
+    if app.backend != sbUnicorn:
+      let mode = if app.isUsbMode: "usb" else: "ble"
+      jsTrackEvent(("event/fail/" & mode & "/probe").cstring, ("Probe Failed (" & mode & ")").cstring)
     setText("run-error", "[ProbeError] " & e.msg)
     appendLog("[ERROR:Probe] " & e.msg)
   finally:
@@ -1188,11 +1220,16 @@ proc handleConnectBle(app: UiApp) {.async.} =
       raise newException(TransportError,
         "Bluetooth disconnected after pairing — click Connect with Bluetooth again, forget the reader in OS Bluetooth settings if it keeps disconnecting, or use USB-C.")
     jsTrackEvent("event/connect-ble", "Connected via Bluetooth")
+    if app.lastMcu.len > 0:
+      let tag = sanitizeFwTag(app.lastMcu)
+      jsTrackEvent(("event/from-fw/" & tag).cstring, ("Reader Firmware " & tag).cstring)
     if app.legacyEspBle:
       jsTrackEvent("event/legacy-esp-detected", "Legacy Bluetooth Firmware Detected")
   except CatchableError as e:
     if not e.msg.contains("User cancelled"):
       jsTrackEvent("event/connect-ble-failed", "Bluetooth Connect Failed")
+      let kind = classifyConnectBleFail(e.msg)
+      jsTrackEvent(("event/fail/ble/connect-" & kind).cstring, ("Bluetooth Connect Failed (" & kind & ")").cstring)
     app.isConnected = false
     app.lastMcu = ""
     app.renderVersionLists()
@@ -1230,9 +1267,14 @@ proc handleConnectUsb(app: UiApp) {.async.} =
     appendLog("[USB] Connected to " & label & " at " & $app.usb.baudRate & " 8N1")
     await app.probeDeviceInfo()
     jsTrackEvent("event/connect-usb", "Connected via USB-C")
+    if app.lastMcu.len > 0:
+      let tag = sanitizeFwTag(app.lastMcu)
+      jsTrackEvent(("event/from-fw/" & tag).cstring, ("Reader Firmware " & tag).cstring)
   except CatchableError as e:
     if not e.msg.contains("No port selected"):
       jsTrackEvent("event/connect-usb-failed", "USB-C Connect Failed")
+      let kind = classifyConnectUsbFail(e.msg)
+      jsTrackEvent(("event/fail/usb/connect-" & kind).cstring, ("USB-C Connect Failed (" & kind & ")").cstring)
     app.isConnected = false
     app.lastMcu = ""
     app.renderVersionLists()
@@ -1320,6 +1362,7 @@ proc handleFlash(app: UiApp; espOnly: bool = false) {.async.} =
   app.showWizardStep(app.wizStep)
   var flashSucceeded = false
   var failKind = ""
+  var stage = "preflight"
   try:
     if not jsIsChecked(byId("chk-agree-disclaimer")):
       raise newException(UpdaterError,
@@ -1374,6 +1417,7 @@ proc handleFlash(app: UiApp; espOnly: bool = false) {.async.} =
         tVersionPoll: DefaultVersionPollMs,
         tVersionStep: stepMs
       )
+      stage = "esp32-only"
       setProgress(4, "Preparing Bluetooth radio update...")
       appendLog("[ESP32] Starting standalone ESP32 BLE OTA (ABF5/ABF6)...")
       await runEsp32Ota(ctx)
@@ -1444,6 +1488,8 @@ proc handleFlash(app: UiApp; espOnly: bool = false) {.async.} =
     if espChecked:
       if app.isUsbMode:
         appendLog("[ESP32] Connected over USB-C: skipping ESP32 BLE OTA (ABF5/ABF6 requires Bluetooth; updating all 3 STM32 slots).")
+      elif not app.devMode and app.lastEsp.len > 0 and app.targetEspVer.len > 0 and app.lastEsp == app.targetEspVer:
+        appendLog("[ESP32] Bluetooth radio is already " & app.lastEsp & "; skipping redundant ESP32 re-flash.")
       else:
         esp = await app.validateInputOrSynth("file-esp32", pkEsp32App, app.synthEsp)
         if not esp.present:
@@ -1488,6 +1534,7 @@ proc handleFlash(app: UiApp; espOnly: bool = false) {.async.} =
     setProgress(8, "Preparing reader for update...")
 
     if chip.present:
+      stage = "chip"
       setProgress(15, "Updating test types (Chip Config)...")
       appendLog("[CHIP] Starting STM32 chip config update (CMD01 -> 0x08078000)...")
       ctx.payloadBytes = chip.bytes
@@ -1500,6 +1547,7 @@ proc handleFlash(app: UiApp; espOnly: bool = false) {.async.} =
       appendLog("[CHIP] Complete. relocked=" & $res.relocked)
 
     if assay.present:
+      stage = "assay"
       setProgress(35, "Updating test procedures (Assay Config)...")
       appendLog("[ASSAY] Starting STM32 assay config update (CMD02 -> 0x08070000)...")
       ctx.payloadBytes = assay.bytes
@@ -1513,6 +1561,7 @@ proc handleFlash(app: UiApp; espOnly: bool = false) {.async.} =
 
     var needsPowerCycle = false
     if appPayload.present:
+      stage = "app"
       let expAppVer =
         if app.targetAppVer.len > 0: app.targetAppVer
         else: extractPayloadVersion(pkStm32App, appPayload.bytes)
@@ -1526,10 +1575,20 @@ proc handleFlash(app: UiApp; espOnly: bool = false) {.async.} =
       let res = await runApp(ctx)
       appendLog("[APP] Complete. Version=" & res.newVersion & " relocked=" & $res.relocked)
       app.connectedVersion = res.newVersion
+      if not app.isUsbMode and res.newVersion.len > 0 and
+         (res.newVersion != app.lastMcu or (expAppVer.len > 0 and res.newVersion == expAppVer)):
+        app.isConnected = true
+        app.attachDisconnectHandler()
       if expAppVer.len > 0 and res.newVersion.len > 0 and res.newVersion != expAppVer and res.newVersion != "2.2.0":
         needsPowerCycle = true
 
     if esp.present:
+      stage = "esp32"
+      if includeEsp and app.backend == sbNone and not app.isConnected:
+        appendLog("[ESP32] Reconnecting over Bluetooth before ESP32 radio update...")
+        await app.active.connect()
+        app.isConnected = true
+        app.attachDisconnectHandler()
       setProgress(80, "Updating Bluetooth firmware (reader will restart briefly)...")
       appendLog("[ESP32] Starting ESP32 self-OTA LAST (ABF5/ABF6)...")
       ctx.payloadBytes = esp.bytes
@@ -1552,6 +1611,7 @@ proc handleFlash(app: UiApp; espOnly: bool = false) {.async.} =
 
     appendLog("[DONE] All selected updates finished cleanly.")
     if not needsPowerCycle:
+      stage = "post-probe"
       try:
         if not app.isConnected and app.active != nil and not app.isUsbMode and app.backend == sbNone:
           await app.active.connect()
@@ -1586,7 +1646,7 @@ proc handleFlash(app: UiApp; espOnly: bool = false) {.async.} =
     setProgress(0, "")
     appendLog("[ERROR:PayloadError] " & e.msg)
   except SizeMismatch as e:
-    failKind = "flash"
+    failKind = "size"
     setText("run-error", "[SizeMismatch] " & e.msg & " Unplug power for 5 seconds, reconnect with a USB-C data cable, and retry.")
     appendLog("[ERROR:SizeMismatch] " & e.msg)
   except FlashError as e:
@@ -1616,8 +1676,11 @@ proc handleFlash(app: UiApp; espOnly: bool = false) {.async.} =
   finally:
     if not flashSucceeded and app.backend != sbUnicorn:
       jsTrackEvent("event/update-failed", "Update Failed")
-      if failKind.len > 0:
-        jsTrackEvent(("event/update-fail-" & failKind).cstring, ("Update Failed (" & failKind & ")").cstring)
+      let mode = if app.isUsbMode: "usb" else: "ble"
+      let fk = if failKind.len > 0: failKind else: "other"
+      jsTrackEvent(("event/update-fail-" & fk).cstring, ("Update Failed (" & fk & ")").cstring)
+      jsTrackEvent(("event/fail/" & mode & "/" & stage & "-" & fk).cstring,
+        ("Update Failed (" & mode & " " & stage & " " & fk & ")").cstring)
     app.activeProto = nil
     app.isUpdating = false
     app.hasUpdateResult = true
