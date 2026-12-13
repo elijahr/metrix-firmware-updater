@@ -447,6 +447,8 @@ proc handleCopyReport(app: UiApp; statusId: string) {.async.} =
   let title = suggestIssueTitle(currentErrorText(), $jsGetText(byId("log")))
   let report = "Suggested Issue Title: " & title & "\n\n" & buildUiDiagnosticReport(app, maxLogChars = 0)
   let ok = await jsCopyToClipboard(report.cstring)
+  if ok:
+    jsTrackEvent("event/copy-report", "Copied Scrubbed Report")
   setText(statusId,
     if ok: "Copied scrubbed report (serial numbers removed)."
     else: "Copy failed — copy from Serial & Protocol Terminal Output instead.")
@@ -1186,7 +1188,11 @@ proc handleConnectBle(app: UiApp) {.async.} =
       raise newException(TransportError,
         "Bluetooth disconnected after pairing — click Connect with Bluetooth again, forget the reader in OS Bluetooth settings if it keeps disconnecting, or use USB-C.")
     jsTrackEvent("event/connect-ble", "Connected via Bluetooth")
+    if app.legacyEspBle:
+      jsTrackEvent("event/legacy-esp-detected", "Legacy Bluetooth Firmware Detected")
   except CatchableError as e:
+    if not e.msg.contains("User cancelled"):
+      jsTrackEvent("event/connect-ble-failed", "Bluetooth Connect Failed")
     app.isConnected = false
     app.lastMcu = ""
     app.renderVersionLists()
@@ -1225,6 +1231,8 @@ proc handleConnectUsb(app: UiApp) {.async.} =
     await app.probeDeviceInfo()
     jsTrackEvent("event/connect-usb", "Connected via USB-C")
   except CatchableError as e:
+    if not e.msg.contains("No port selected"):
+      jsTrackEvent("event/connect-usb-failed", "USB-C Connect Failed")
     app.isConnected = false
     app.lastMcu = ""
     app.renderVersionLists()
@@ -1311,6 +1319,7 @@ proc handleFlash(app: UiApp; espOnly: bool = false) {.async.} =
   app.hasUpdateResult = false
   app.showWizardStep(app.wizStep)
   var flashSucceeded = false
+  var failKind = ""
   try:
     if not jsIsChecked(byId("chk-agree-disclaimer")):
       raise newException(UpdaterError,
@@ -1571,34 +1580,44 @@ proc handleFlash(app: UiApp; espOnly: bool = false) {.async.} =
       else:
         jsTrackEvent("event/update-ok-ble", "Update Succeeded (Bluetooth)")
   except PayloadError as e:
+    failKind = "payload"
     setText("file-error", "[PayloadError] " & e.msg)
     setText("run-error", e.msg)
     setProgress(0, "")
     appendLog("[ERROR:PayloadError] " & e.msg)
   except SizeMismatch as e:
+    failKind = "flash"
     setText("run-error", "[SizeMismatch] " & e.msg & " Unplug power for 5 seconds, reconnect with a USB-C data cable, and retry.")
     appendLog("[ERROR:SizeMismatch] " & e.msg)
   except FlashError as e:
+    failKind = "flash"
     setText("run-error", "[FlashError] " & e.msg & " Unplug power for 5 seconds, reconnect with a USB-C data cable, and retry.")
     appendLog("[ERROR:FlashError] " & e.msg)
   except TimeoutError as e:
+    failKind = "timeout"
     setText("run-error", "[TimeoutError] " & e.msg & " Unplug power for 5 seconds, reconnect with a USB-C data cable, and retry.")
     appendLog("[ERROR:TimeoutError] " & e.msg)
   except UnexpectedReply as e:
+    failKind = "reply"
     setText("run-error", "[UnexpectedReply] " & e.msg & " Unplug power for 5 seconds, reconnect with a USB-C data cable, and retry.")
     appendLog("[ERROR:UnexpectedReply] " & e.msg)
   except TransportError as e:
+    failKind = "transport"
     setText("run-error", "[TransportError] " & e.msg & " Unplug power for 5 seconds, reconnect with a USB-C data cable, and retry.")
     appendLog("[ERROR:TransportError] " & e.msg)
   except UpdaterError as e:
+    failKind = "other"
     setText("run-error", "[UpdaterError] " & e.msg & " Unplug power for 5 seconds, reconnect with a USB-C data cable, and retry.")
     appendLog("[ERROR:UpdaterError] " & e.msg)
   except CatchableError as e:
+    failKind = "other"
     setText("run-error", "[Error] " & e.msg & " Unplug power for 5 seconds, reconnect with a USB-C data cable, and retry.")
     appendLog("[ERROR] " & e.msg)
   finally:
     if not flashSucceeded and app.backend != sbUnicorn:
       jsTrackEvent("event/update-failed", "Update Failed")
+      if failKind.len > 0:
+        jsTrackEvent(("event/update-fail-" & failKind).cstring, ("Update Failed (" & failKind & ")").cstring)
     app.activeProto = nil
     app.isUpdating = false
     app.hasUpdateResult = true
@@ -1899,6 +1918,7 @@ proc handleBundleInput(app: UiApp) {.async.} =
       jsSetTextColor(byId("synth-status"), "#ff8080".cstring)
       showWizardStep(app, app.wizStep)
       appendLog("[ERROR:Bundle] " & errMsg)
+      jsTrackEvent("event/firmware-load-error", "Firmware Load Error")
       return
 
     app.synthLoaded = true
@@ -1918,6 +1938,7 @@ proc handleBundleInput(app: UiApp) {.async.} =
     setStatusLine("bundle-status", "✗ " & e.msg, "err")
     showWizardStep(app, app.wizStep)
     appendLog("[ERROR:Bundle] " & e.msg)
+    jsTrackEvent("event/firmware-load-error", "Firmware Load Error")
 
 proc wireValidationPreview(app: UiApp; id, verifyId: string; kind: PayloadKind) =
   let el = byId(id)
@@ -1977,6 +1998,7 @@ proc startUi*(t: WebBleTransport) =
 
   if not jsHasBrowserApis():
     jsSetDisplay(byId("platform-banner"), "block".cstring)
+    jsTrackEvent("event/unsupported-browser", "Unsupported Browser")
 
   app.setDevMode(app.devMode)
   app.showWizardStep(1)
@@ -2077,6 +2099,8 @@ proc startUi*(t: WebBleTransport) =
       proc copyCmds() {.async.} =
         let txt = ($jsGetText(byId("ipatool-cmd"))).strip()
         let ok = await jsCopyToClipboard(txt.cstring)
+        if ok:
+          jsTrackEvent("event/copy-ipatool", "Copied ipatool Commands")
         setText("copy-ipatool-status",
           if ok: "Copied ipatool commands."
           else: "Copy failed — select and copy the commands above manually.")
