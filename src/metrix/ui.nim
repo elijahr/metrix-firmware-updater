@@ -17,6 +17,7 @@ import "./diagnostics"
 
 const
   DefaultPace256Ms = 22
+  BleAbf1Pace256Ms = 50
   DefaultPromptMs = 15000
   DefaultSizeEchoMs = 10000
   DefaultSuccessMs = 15000
@@ -1453,7 +1454,7 @@ proc handleFlash(app: UiApp; espOnly: bool = false) {.async.} =
       jsShowConfirm(byId("confirm-modal"), byId("confirm-msg"),
                     byId("confirm-yes"), byId("confirm-no"), msg.cstring)
 
-    let paceMs = if app.backend != sbNone: 0 elif app.isUsbMode: 38 else: DefaultPace256Ms
+    let paceMs = if app.backend != sbNone: 0 elif app.isUsbMode: 38 else: BleAbf1Pace256Ms
     let stepMs = if app.backend == sbNone: DefaultVersionStepMs else: 50
     let chunkSz = if app.isUsbMode and app.backend == sbNone: 128 else: Abf1ChunkDefault
 
@@ -1478,22 +1479,26 @@ proc handleFlash(app: UiApp; espOnly: bool = false) {.async.} =
     setProgress(8, "Preparing reader for update...")
 
     if chip.present:
-      setProgress(20, "Updating test types (Chip Config)...")
+      setProgress(15, "Updating test types (Chip Config)...")
       appendLog("[CHIP] Starting STM32 chip config update (CMD01 -> 0x08078000)...")
       ctx.payloadBytes = chip.bytes
       ctx.cfgCmd = CmdChip
       ctx.cfgPrompt = MatchPromptChip
       ctx.relock = relock and not assay.present and not appPayload.present
+      ctx.onProgress = proc(pct: int; msg: string) =
+        setProgress(15 + (pct * 15) div 100, "Updating test types (" & msg & ")...")
       let res = await runConfig(ctx)
       appendLog("[CHIP] Complete. relocked=" & $res.relocked)
 
     if assay.present:
-      setProgress(40, "Updating test procedures (Assay Config)...")
+      setProgress(35, "Updating test procedures (Assay Config)...")
       appendLog("[ASSAY] Starting STM32 assay config update (CMD02 -> 0x08070000)...")
       ctx.payloadBytes = assay.bytes
       ctx.cfgCmd = CmdAssay
       ctx.cfgPrompt = MatchPromptAssay
       ctx.relock = relock and not appPayload.present
+      ctx.onProgress = proc(pct: int; msg: string) =
+        setProgress(35 + (pct * 15) div 100, "Updating test procedures (" & msg & ")...")
       let res = await runConfig(ctx)
       appendLog("[ASSAY] Complete. relocked=" & $res.relocked)
 
@@ -1503,10 +1508,12 @@ proc handleFlash(app: UiApp; espOnly: bool = false) {.async.} =
         if app.targetAppVer.len > 0: app.targetAppVer
         else: extractPayloadVersion(pkStm32App, appPayload.bytes)
       ctx.expectedVersion = expAppVer
-      setProgress(65, "Installing main reader firmware (keep cable connected)...")
+      setProgress(55, "Installing main reader firmware (keep reader powered)...")
       appendLog("[APP] Starting STM32 application update (CMD03 -> staging 0x08040000)...")
       ctx.payloadBytes = appPayload.bytes
       ctx.relock = relock
+      ctx.onProgress = proc(pct: int; msg: string) =
+        setProgress(55 + (pct * 33) div 100, "Installing main reader firmware (" & msg & ")...")
       let res = await runApp(ctx)
       appendLog("[APP] Complete. Version=" & res.newVersion & " relocked=" & $res.relocked)
       app.connectedVersion = res.newVersion

@@ -30,7 +30,8 @@ type
     relocked*: bool
 
 proc streamAbf1*(t: Transport; uuid: cstring; bytes: seq[byte];
-                 chunkSize, pace256Ms: int; supportsResp: bool): Future[void] {.async.} =
+                 chunkSize, pace256Ms: int; supportsResp: bool;
+                 onChunk: proc(sent, total: int) {.closure.} = nil): Future[void] {.async.} =
   ## Conservative chunking, retry-smaller on a small-MTU throw (§2.3), paced to
   ## 256-byte STM32 internal flash programming boundaries. No per-chunk framing.
   var chunk = chunkSize
@@ -51,6 +52,8 @@ proc streamAbf1*(t: Transport; uuid: cstring; bytes: seq[byte];
         raise newException(TransportError, "write failed at offset " & $off)
     else:
       off = endp
+      if onChunk != nil and ((off mod 4096) == 0 or off == bytes.len):
+        onChunk(off, bytes.len)
       if pace256Ms > 0:
         var p = (slice.len * pace256Ms) div 256
         if (off mod 256) == 0 or off == bytes.len:
@@ -95,8 +98,15 @@ proc stm32FlashPhase(ctx: UpdateContext; cmd, prompt: string; expectedSize: int;
   await ctx.protocol.sendCommand(cmd)
   discard await ctx.protocol.expectPrompt(@[prompt, AckPrompt], ctx.tPrompt)
   ctx.protocol.clearBuffer()
+  let progCb: proc(sent, total: int) {.closure.} =
+    if ctx.onProgress != nil:
+      (proc(sent, total: int) =
+        let pct = if total > 0: (sent * 100) div total else: 100
+        ctx.onProgress(pct, $(sent div 1024) & " / " & $(total div 1024) & " KB"))
+    else:
+      nil
   await streamAbf1(ctx.transport, Abf1, ctx.payloadBytes, ctx.chunkSize,
-                   ctx.pace256Ms, ctx.transport.supportsWriteResponse(Abf1))
+                   ctx.pace256Ms, ctx.transport.supportsWriteResponse(Abf1), progCb)
   let first = asStr(await ctx.protocol.expectReply(@[MatchSizeEcho, MatchSuccess, AckOk], ctx.tSuccess))
   if first.contains(MatchSizeEcho) or ctx.protocol.accum.contains(MatchSizeEcho):
     let src = if first.contains(MatchSizeEcho): first else: ctx.protocol.accum
