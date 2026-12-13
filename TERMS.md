@@ -51,6 +51,10 @@ In no event shall the author or contributors be responsible or liable for any di
 
 By using this software, website, or documentation, you confirm that you are 18 years of age or older and have read, understood, and agree to all of the terms above.
 
-## 10. Software License
+## 10. Privacy and Analytics
+
+This website uses cookieless GoatCounter analytics solely to count aggregate page views and anonymous feature usage (such as connection method or update completion). It sets no cookies and collects no personal information, Apple IDs, firmware files, or reader serial numbers.
+
+## 11. Software License
 
 The open-source code in this repository is licensed under the [MIT License](LICENSE).

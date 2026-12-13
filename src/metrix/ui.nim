@@ -160,6 +160,15 @@ proc jsInitThemeToggle(btn1, btn2: Element) {.importjs: """
 proc jsNavigatorUserAgent(): cstring {.importjs: "(typeof navigator !== 'undefined' && navigator.userAgent ? navigator.userAgent : '')".}
 proc jsWindowLocationHref(): cstring {.importjs: "(typeof window !== 'undefined' && window.location ? window.location.href : '')".}
 proc jsOpenExternal(url: cstring) {.importjs: "(function(u){ try { window.open(u, '_blank', 'noopener'); } catch (e) {} })(#)".}
+proc jsTrackEvent(path, title: cstring) {.importjs: """
+  (function(p, t){
+    try {
+      if (window.goatcounter && typeof window.goatcounter.count === 'function') {
+        window.goatcounter.count({ path: p, title: t, event: true });
+      }
+    } catch (e) {}
+  })(#, #)
+""".}
 proc jsCopyToClipboard(txt: cstring): Future[bool] {.importjs: """
   (async function(t){
     try {
@@ -442,6 +451,7 @@ proc handleCopyReport(app: UiApp; statusId: string) {.async.} =
     else: "Copy failed — copy from Serial & Protocol Terminal Output instead.")
 
 proc handleOpenIssue(app: UiApp) =
+  jsTrackEvent("event/report-issue", "Report Issue Clicked")
   let rawLog = $jsGetText(byId("log"))
   let title = suggestIssueTitle(currentErrorText(), rawLog)
   let body = buildUiDiagnosticReport(app, maxLogChars = 3200)
@@ -1174,6 +1184,7 @@ proc handleConnectBle(app: UiApp) {.async.} =
     if not app.isConnected or (app.lastMcu.len == 0 and not app.legacyEspBle):
       raise newException(TransportError,
         "Bluetooth disconnected after pairing — click Connect with Bluetooth again, forget the reader in OS Bluetooth settings if it keeps disconnecting, or use USB-C.")
+    jsTrackEvent("event/connect-ble", "Connected via Bluetooth")
   except CatchableError as e:
     app.isConnected = false
     app.lastMcu = ""
@@ -1211,6 +1222,7 @@ proc handleConnectUsb(app: UiApp) {.async.} =
     setStatusLine("device-info", "Connected via USB-C (" & label & ") — reading current firmware versions...", "")
     appendLog("[USB] Connected to " & label & " at " & $app.usb.baudRate & " 8N1")
     await app.probeDeviceInfo()
+    jsTrackEvent("event/connect-usb", "Connected via USB-C")
   except CatchableError as e:
     app.isConnected = false
     app.lastMcu = ""
@@ -1297,6 +1309,7 @@ proc handleFlash(app: UiApp; espOnly: bool = false) {.async.} =
   app.isUpdating = true
   app.hasUpdateResult = false
   app.showWizardStep(app.wizStep)
+  var flashSucceeded = false
   try:
     if not jsIsChecked(byId("chk-agree-disclaimer")):
       raise newException(UpdaterError,
@@ -1307,6 +1320,13 @@ proc handleFlash(app: UiApp; espOnly: bool = false) {.async.} =
       raise newException(UpdaterError,
         "Connected device did not identify as a Metrix Reader Gen 2. This updater only supports Gen 2 readers.")
     let doEspOnly = espOnly or app.legacyEspBle
+    if app.backend != sbUnicorn:
+      if doEspOnly:
+        jsTrackEvent("event/update-start-esp-only", "Update Started (Bluetooth Radio)")
+      elif app.isUsbMode:
+        jsTrackEvent("event/update-start-usb", "Update Started (USB-C)")
+      else:
+        jsTrackEvent("event/update-start-ble", "Update Started (Bluetooth)")
     if doEspOnly:
       if app.isUsbMode:
         raise newException(UpdaterError,
@@ -1390,6 +1410,9 @@ proc handleFlash(app: UiApp; espOnly: bool = false) {.async.} =
           "ok")
         jsSetClass(byId("tab-step-3"), "done", true)
       renderTelemetry(app)
+      flashSucceeded = true
+      if app.backend != sbUnicorn:
+        jsTrackEvent("event/update-ok-esp-only", "Update Succeeded (Bluetooth Radio)")
       return
 
     let appPayload = await app.validateInputOrSynth("file-app", pkStm32App, app.synthApp)
@@ -1534,6 +1557,12 @@ proc handleFlash(app: UiApp; espOnly: bool = false) {.async.} =
       setProgress(100, doneMsg, ok = true)
       jsSetClass(byId("tab-step-3"), "done", true)
     renderTelemetry(app)
+    flashSucceeded = true
+    if app.backend != sbUnicorn:
+      if app.isUsbMode:
+        jsTrackEvent("event/update-ok-usb", "Update Succeeded (USB-C)")
+      else:
+        jsTrackEvent("event/update-ok-ble", "Update Succeeded (Bluetooth)")
   except PayloadError as e:
     setText("file-error", "[PayloadError] " & e.msg)
     setText("run-error", e.msg)
@@ -1561,6 +1590,8 @@ proc handleFlash(app: UiApp; espOnly: bool = false) {.async.} =
     setText("run-error", "[Error] " & e.msg & " Unplug power for 5 seconds, reconnect with a USB-C data cable, and retry.")
     appendLog("[ERROR] " & e.msg)
   finally:
+    if not flashSucceeded and app.backend != sbUnicorn:
+      jsTrackEvent("event/update-failed", "Update Failed")
     app.activeProto = nil
     app.isUpdating = false
     app.hasUpdateResult = true
@@ -1864,6 +1895,7 @@ proc handleBundleInput(app: UiApp) {.async.} =
       return
 
     app.synthLoaded = true
+    jsTrackEvent("event/firmware-loaded", "Firmware Bundle Loaded")
     var foundParts: seq[string] = @["Chip config", "Assay config", "Main firmware"]
     if app.synthEsp.len > 0:
       foundParts.add("Bluetooth firmware")
@@ -2054,7 +2086,8 @@ proc startUi*(t: WebBleTransport) =
       if jsIsChecked(byId("chk-terms-gate")):
         jsSetHidden(byId("terms-gate-modal"), true)
         jsSetInert(byId("app-shell"), false)
-        jsFocus(byId("page-title")))
+        jsFocus(byId("page-title"))
+        jsTrackEvent("event/terms-accepted", "Terms Accepted"))
   if byId("sim-cartridge") != nil:
     byId("sim-cartridge").addEventListener("change".cstring, proc(ev: Event) =
       app.updateCartridgeVisual())
