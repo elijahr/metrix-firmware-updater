@@ -16,11 +16,25 @@ concurrency:
 jobs:
   build-app:
     runs-on: ubuntu-latest
+    outputs:
+      emu_cache_hit: ${{ steps.emu-cache.outputs.cache-hit }}
     steps:
       - uses: actions/checkout@v4
       - uses: jiro4989/setup-nim-action@v2
         with:
           nim-version: '2.2.12'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/nim
+          key: nim-js-2.2.12-${{ hashFiles('src/**/*.nim') }}
+          restore-keys: |
+            nim-js-2.2.12-
+      - id: emu-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: _emu_cache
+          key: emulator-fw-bins-${{ hashFiles('emulator/firmware/**') }}
+          lookup-only: true
       - run: nim js -d:release --hints:off -o:public/app.js src/main.nim
       - run: test -f public/app.js
       - uses: actions/upload-artifact@v4
@@ -31,6 +45,8 @@ jobs:
             public/app.js
 
   build-emulator:
+    needs: [build-app]
+    if: needs.build-app.outputs.emu_cache_hit != 'true'
     runs-on: ubuntu-latest
     container:
       image: espressif/idf:release-v5.3
@@ -53,6 +69,7 @@ jobs:
 
   deploy:
     needs: [build-app, build-emulator]
+    if: ${{ always() && needs.build-app.result == 'success' && (needs.build-emulator.result == 'success' || needs.build-emulator.result == 'skipped') }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -63,7 +80,13 @@ jobs:
         with:
           name: web-app
           path: _site
-      - uses: actions/download-artifact@v4
+      - if: needs.build-app.outputs.emu_cache_hit == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: _site/emulator/flash
+          key: emulator-fw-bins-${{ hashFiles('emulator/firmware/**') }}
+      - if: needs.build-app.outputs.emu_cache_hit != 'true'
+        uses: actions/download-artifact@v4
         with:
           name: emulator-fw
           path: _site/emulator/flash
@@ -84,10 +107,15 @@ jobs:
           test -f _site/app.js
           test -f _site/emulator/index.html
           test -f _site/emulator/flash/metrix_emulator.bin
+      - if: needs.build-app.outputs.emu_cache_hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: _site/emulator/flash
+          key: emulator-fw-bins-${{ hashFiles('emulator/firmware/**') }}
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
-      - run: sleep 15
+      - run: sleep 3
       - id: deployment
         uses: actions/deploy-pages@v4
