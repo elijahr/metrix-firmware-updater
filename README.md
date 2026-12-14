@@ -1,4 +1,4 @@
-# Metrix Reader Gen 2 Firmware Updater
+# Unofficial Metrix Reader Gen 2 Firmware Updater
 
 [Open the Web Updater](https://elijahr.github.io/metrix-firmware-updater/)
 
