@@ -78,6 +78,7 @@ type
     ledTick: int
     unicornPolling: bool
 
+
 proc jsHasFile(el: Element): bool {.importjs: "Boolean((function(e){ return e && e.files && e.files.length > 0; })(#))".}
 proc jsFileName(el: Element): cstring {.importjs: "(function(e){ return (e && e.files && e.files[0]) ? String(e.files[0].name) : ''; })(#)".}
 proc jsReadFileUint8(el: Element): Future[JsObject] {.importjs: "#.files[0].arrayBuffer().then(function(b){ return new Uint8Array(b); })".}
@@ -937,7 +938,7 @@ proc maxUnlockedStep(app: UiApp): int =
   return 2
 
 proc syncDisclaimerGate(app: UiApp) =
-  let agreed = jsIsChecked(byId("chk-agree-disclaimer"))
+  let agreed = jsIsChecked(byId("chk-acknowledge-warning"))
   let busy = app.isUpdating or app.isProbing or app.isConnecting
   let canFlash = agreed and app.isConnected and not busy
   jsSetDisabled(byId("btn-flash"), not canFlash)
@@ -1465,9 +1466,9 @@ proc handleFlash(app: UiApp; espOnly: bool = false) {.async.} =
   var failKind = ""
   var stage = "preflight"
   try:
-    if not jsIsChecked(byId("chk-agree-disclaimer")):
+    if not jsIsChecked(byId("chk-acknowledge-warning")):
       raise newException(UpdaterError,
-        "You must read and agree to the disclaimer before starting a firmware update.")
+        "You must acknowledge the warning before starting a firmware update.")
     if not app.isConnected or app.active == nil:
       raise newException(TransportError, "Reader not connected. Please connect your reader in Step 2 first.")
     if not app.gen2Verified and app.backend != sbUnicorn:
@@ -2261,8 +2262,8 @@ proc startUi*(t: WebBleTransport) =
   if byId("chk-relock") != nil:
     byId("chk-relock").addEventListener("change".cstring, proc(ev: Event) =
       updateOptionWarnings())
-  if byId("chk-agree-disclaimer") != nil:
-    byId("chk-agree-disclaimer").addEventListener("change".cstring, proc(ev: Event) =
+  if byId("chk-acknowledge-disclaimer") != nil:
+    byId("chk-acknowledge-disclaimer").addEventListener("change".cstring, proc(ev: Event) =
       app.syncDisclaimerGate())
   app.syncDisclaimerGate()
   if byId("btn-copy-ipatool") != nil:
@@ -2277,19 +2278,19 @@ proc startUi*(t: WebBleTransport) =
           else: "Copy failed — select and copy the commands above manually.")
       discard copyCmds())
   jsInitThemeToggle(byId("btn-toggle-theme"), byId("btn-gate-theme"))
-  if byId("chk-terms-gate") != nil and byId("btn-terms-gate-agree") != nil:
+  if byId("chk-warning-gate") != nil and byId("btn-warning-gate-acknowledge") != nil:
     jsSetInert(byId("app-shell"), true)
-    jsTrapModalFocus(byId("terms-gate-modal"))
-    jsFocus(byId("terms-gate-title"))
-    jsSetDisabled(byId("btn-terms-gate-agree"), not jsIsChecked(byId("chk-terms-gate")))
-    byId("chk-terms-gate").addEventListener("change".cstring, proc(ev: Event) =
-      jsSetDisabled(byId("btn-terms-gate-agree"), not jsIsChecked(byId("chk-terms-gate"))))
-    byId("btn-terms-gate-agree").addEventListener("click".cstring, proc(ev: Event) =
-      if jsIsChecked(byId("chk-terms-gate")):
-        jsSetHidden(byId("terms-gate-modal"), true)
+    jsTrapModalFocus(byId("warning-gate-modal"))
+    jsFocus(byId("warning-gate-title"))
+    jsSetDisabled(byId("btn-warning-gate-acknowledge"), not jsIsChecked(byId("chk-warning-gate")))
+    byId("chk-warning-gate").addEventListener("change".cstring, proc(ev: Event) =
+      jsSetDisabled(byId("btn-warning-gate-acknowledge"), not jsIsChecked(byId("chk-warning-gate"))))
+    byId("btn-warning-gate-acknowledge").addEventListener("click".cstring, proc(ev: Event) =
+      if jsIsChecked(byId("chk-warning-gate")):
+        jsSetHidden(byId("warning-gate-modal"), true)
         jsSetInert(byId("app-shell"), false)
         jsFocus(byId("page-title"))
-        jsTrackEvent("event/terms-accepted", "Terms Accepted"))
+        jsTrackEvent("event/warning-acknowledged", "Warning Acknowledged"))
   if byId("sim-cartridge") != nil:
     byId("sim-cartridge").addEventListener("change".cstring, proc(ev: Event) =
       app.updateCartridgeVisual())

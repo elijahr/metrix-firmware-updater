@@ -833,27 +833,27 @@
       gap: 12px;
     }
 
-    /* Blocking Startup Terms Gate Modal (Option A) */
-    #terms-gate-modal {
+    /* Blocking Startup Wanring Gate Modal (Option A) */
+    #warning-gate-modal {
       position: fixed; inset: 0; background: rgba(0, 0, 0, 0.78);
       display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 200;
     }
-    #terms-gate-modal[hidden] { display: none; }
-    #terms-gate-box {
+    #warning-gate-modal[hidden] { display: none; }
+    #warning-gate-box {
       background: var(--bg); color: var(--text); border: 1px solid var(--border);
       border-radius: 12px; padding: 22px; max-width: 560px; width: 100%;
       max-height: 90vh; overflow-y: auto; font-size: 0.9rem; line-height: 1.5;
     }
-    #terms-gate-box h2 {
+    #warning-gate-box h2 {
       margin: 0; font-size: 1.25rem; color: var(--err);
     }
-    #terms-gate-box .modal-hdr {
+    #warning-gate-box .modal-hdr {
       display: flex; align-items: center; justify-content: space-between;
       gap: 10px; flex-wrap: wrap; margin-bottom: 10px;
     }
-    #terms-gate-box ul { margin: 8px 0 12px; padding-left: 20px; }
-    #terms-gate-box li { margin-bottom: 6px; }
-    #terms-gate-box p { margin: 0 0 10px; }
+    #warning-gate-box ul { margin: 8px 0 12px; padding-left: 20px; }
+    #warning-gate-box li { margin-bottom: 6px; }
+    #warning-gate-box p { margin: 0 0 10px; }
   </style>
   <script>
     (function(){
@@ -891,8 +891,7 @@
       </div>
 
       <div class="notice" style="background:var(--surface); border-left:4px solid var(--accent);" role="note">
-        <strong>Official iOS app recommended:</strong>
-        If you own or can borrow an iPhone or iPad, use <a href="https://www.aptitudemedical.com/reader/app" target="_blank" rel="noopener">Aptitude's official updater app</a> instead.
+        <strong>Would you rather use iOS than die? Try using</strong> <a href="https://www.aptitudemedical.com/reader/app" target="_blank" rel="noopener">Aptitude's official updater app</a> instead.
       </div>
 
       <nav class="wizard-tabs" aria-label="Update steps">
@@ -1008,10 +1007,10 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
           Load your firmware file in Step 1 and connect your reader in Step 2, then click Start Update.
         </p>
 
-        <div id="flash-disclaimer" class="notice warn" role="note" style="display:block;">
+        <div id="flash-warning" class="notice warn" role="note" style="display:block;">
           <label style="display:flex; align-items:flex-start; gap:8px; margin-top:10px; font-weight:600; cursor:pointer;">
-            <input id="chk-agree-disclaimer" type="checkbox" style="margin-top:2px; flex-shrink:0;">
-            <span>I accept the risks in the Terms of Use and want to update my Gen 2 reader.</span>
+            <input id="chk-acknowledge-warning" type="checkbox" style="margin-top:2px; flex-shrink:0;">
+            <span>I want to try to update my Gen 2 reader using this as-is, vibecoded, and probably dangerous app.</span>
           </label>
         </div>
 
@@ -1154,7 +1153,7 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
 
           <div class="row" style="margin-bottom:0;">
             <button id="btn-flash-dev" type="button" class="primary small" disabled
-                    title="Flashes all 3 STM32 slots together (CMD01 -> CMD02 -> CMD03 -> CMD04), plus ESP32 BLE OTA if connected via Bluetooth (requires agreeing to the disclaimer in Step 3)">Flash Selected Slots</button>
+                    title="Flashes all 3 STM32 slots together (CMD01 -> CMD02 -> CMD03 -> CMD04), plus ESP32 BLE OTA if connected via Bluetooth (requires acknowledging the warning in Step 3)">Flash Selected Slots</button>
           </div>
           <div class="inline-err" id="file-error" role="alert"></div>
         </div>
@@ -1362,26 +1361,26 @@ ipatool download --purchase --platform iphone -b com.aptitudemedical.metrix-read
     </footer>
   </div>
 
-  <div id="terms-gate-modal" role="dialog" aria-modal="true" aria-labelledby="terms-gate-title" aria-describedby="terms-gate-summary">
-    <div id="terms-gate-box">
+  <div id="warning-gate-modal" role="dialog" aria-modal="true" aria-labelledby="warning-gate-title" aria-describedby="warning-gate-summary">
+    <div id="warning-gate-box">
       <div class="modal-hdr">
-        <h2 id="terms-gate-title" tabindex="-1">Important Warning</h2>
+        <h2 id="warning-gate-title" tabindex="-1">Important Warning</h2>
         <button id="btn-gate-theme" type="button" class="dev-toggle" aria-label="Switch color theme">Theme: Auto</button>
       </div>
-      <p id="terms-gate-summary"><strong>Before using this page, please read these safety and legal notices:</strong></p>
+      <p id="warning-gate-summary"><strong>Be warned:</strong></p>
       <ul>
-        <li><strong>Not for medical decisions:</strong> Do not rely on this tool or related notes for medical decisions or as a substitute for healthcare advice. Consult a qualified healthcare professional for medical questions.</li>
-        <li><strong>Official app recommended:</strong> Aptitude's official iOS app (<a href="https://www.aptitudemedical.com/reader/app" target="_blank" rel="noopener">aptitudemedical.com/reader/app</a>) is the only manufacturer-supported way to update a Metrix Reader Gen 2. Use it if you can borrow an iPhone or iPad, and always follow the manufacturer's instructions.</li>
-        <li><strong>Free, open-source proof of concept:</strong> Provided free of charge for informational and educational inspection. Any voluntary tip does not buy software, support, or a warranty.</li>
-        <li><strong>"AS IS" with no warranty:</strong> No claims are made about fitness for any purpose, and any part of the system can fail at any time. Using unofficial tools may void your warranty, break ("brick") your reader, or cause invalid test results.</li>
-        <li><strong>Independent project:</strong> Not affiliated with or endorsed by Aptitude Medical Systems, Inc. Metrix&reg; is a registered trademark of Aptitude Medical Systems, Inc.; all other marks belong to their respective owners. No vendor firmware is hosted here.</li>
+        <li>This app <strong>is not affiliated with or endorsed by Aptitude Medical Systems, Inc.</strong> Metrix&reg; is a registered trademark of Aptitude Medical Systems, Inc., and is used here just to explain that this app is trying to work with their product.</li>
+        <li><strong>This app is offered AS IS</strong> and <strong>MAY KILL OR INJURE YOU OR OTHERS</strong>. It <em>should</em> update your reader firmware, but it <em>could</em> break it, make it catch fire, or in particular make it appear to work but actually produce false positive or <strong>FALSE NEGATIVE RESULTS</strong> some or all of the time. Have you considered <a href="https://www.aptitudemedical.com/reader/app" target="_blank" rel="noopener">Aptitude's official iOS app</a> instead?</li>
+        <li>This app <strong>contains vibecode</strong>. This is not ideal in life-safety applications, but that's how the whole reader firmware, command set, and update mechanism were taken apart in like a week. It may <strong>do things that nobody wants or understands and are so obviously wrong as to be beyond belief</strong>.</li>
+        <li>Even if you tip the developer, <strong>you are not buying software, support, or a warranty!</strong> The software is free, MIT-licensed, and, again, as-is.</li>
+        <li>This app <strong>is not</strong>, itself, a medical device! Whether your reader will still be a medical device after you expose it to this app is dubious.</li>
       </ul>
       <label style="display:flex; align-items:flex-start; gap:8px; margin:12px 0; font-weight:600; cursor:pointer;">
-        <input id="chk-terms-gate" type="checkbox" style="margin-top:3px; flex-shrink:0;">
-        <span>I am 18 or older, and I have read, understood, and agree to these warnings and the Terms of Use.</span>
+        <input id="chk-warning-gate" type="checkbox" style="margin-top:3px; flex-shrink:0;">
+        <span>I would rather die than use an iPhone.</span>
       </label>
       <div class="actions" style="margin-bottom:0;">
-        <button id="btn-terms-gate-agree" type="button" class="primary" disabled>I Agree</button>
+        <button id="btn-warning-gate-acknowledge" type="button" class="primary" disabled>Acknowledge</button>
       </div>
     </div>
   </div>
