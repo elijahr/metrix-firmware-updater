@@ -162,6 +162,15 @@ proc jsInitThemeToggle(btn1, btn2: Element) {.importjs: """
 proc jsNavigatorUserAgent(): cstring {.importjs: "(typeof navigator !== 'undefined' && navigator.userAgent ? navigator.userAgent : '')".}
 proc jsWindowLocationHref(): cstring {.importjs: "(typeof window !== 'undefined' && window.location ? window.location.href : '')".}
 proc jsOpenExternal(url: cstring) {.importjs: "(function(u){ try { window.open(u, '_blank', 'noopener'); } catch (e) {} })(#)".}
+proc jsEnableTracking() {.importjs: """
+  (function(){
+    var s = document.createElement("script");
+    s.setAttribute("data-goatcounter", "https://metrixfwupdate.goatcounter.com/count");
+    s.setAttribute("async", "");
+    s.setAttribute("src", "https://gc.zgo.at/count.js");
+    document.body.appendChild(s);
+  })()
+""".}
 proc jsTrackEvent(path, title: cstring) {.importjs: """
   (function(p, t){
     try {
@@ -2291,6 +2300,10 @@ proc startUi*(t: WebBleTransport) =
         jsSetInert(byId("app-shell"), false)
         jsFocus(byId("page-title"))
         jsTrackEvent("event/warning-acknowledged", "Warning Acknowledged"))
+  if byId("btn-track") != nil:
+    byId("btn-track").addEventListener("click".cstring, proc(ev: Event) =
+      jsEnableTracking()
+      jsSetHidden(byId("btn-track"), true))
   if byId("sim-cartridge") != nil:
     byId("sim-cartridge").addEventListener("change".cstring, proc(ev: Event) =
       app.updateCartridgeVisual())
