@@ -8,7 +8,6 @@ This is a browser-based updater for the Aptitude Metrix Test Reader Gen 2 hardwa
 >
 > Do not use or rely on this tool for medical decisions. The only manufacturer-supported way to update a Metrix Reader Gen 2 is Aptitude Medical Systems' official iOS app ([aptitudemedical.com/reader/app](https://www.aptitudemedical.com/reader/app)). Use it if you own or can borrow an iPhone or iPad.
 >
-> This is a free, unofficial, open-source personal project with no warranty and is not affiliated with Aptitude Medical Systems, Inc. (Metrix® is a registered trademark of Aptitude Medical Systems, Inc.). No vendor firmware is hosted here. Using unofficial tools may void your warranty, break your reader, or cause invalid test results. By using this code or site, you confirm you are 18 or older and agree to the [Terms of Use and Disclaimer](TERMS.md) and [MIT License](LICENSE).
 
 ## Quick start (without an iPhone or iPad)
 
